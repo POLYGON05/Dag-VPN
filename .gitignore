@@ -47,3 +47,6 @@ dstest/
 xray-test/
 proxy/
 configs/
+
+*.check.js
+*.zip
