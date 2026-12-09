@@ -3028,7 +3028,7 @@ async def api_web_tariffs(request):
     for key, t in TARIFFS.items():
         out.append({
             "key": key, "title": t["title"], "days": t["days"], "gb": t.get("gb"),
-            "rub": t["rub"],
+            "rub": t["rub"], "devices": t.get("devices"), "tier": t.get("tier"),
             "usdt": round(t["rub"] / 90, 2),
             "ton": round(t["rub"] / 430, 3),
         })
