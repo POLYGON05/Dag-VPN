@@ -29,6 +29,9 @@ EXITS = {"sweden": None, "finland": "45.15.152.206"}
 NODE_ERROR_MIN = 10
 EXIT_FAIL_RESTART = 2
 CHECK_URL = "https://www.google.com/"
+# Heartbeat бота: 401 на /api/me без авторизации — это нормальный ответ живого бота
+BOT_URL = "http://127.0.0.1:8081/app/api/me"
+BOT_FAIL_RESTART = 2
 
 
 def log(msg):
@@ -197,6 +200,32 @@ def check_exits():
     save_state(state)
 
 
+def check_bot():
+    """Heartbeat: жив ли сам бот. Падение бота = нет продаж, ключей и поддержки."""
+    state = load_state()
+    code = subprocess.run(
+        ["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "-m", "8", BOT_URL],
+        capture_output=True, text=True).stdout.strip()
+    ok = code in ("200", "401", "403")
+    key = "bot_down"
+    if ok:
+        if state.pop(key, None):
+            notify("✅ Бот снова отвечает")
+            save_state(state)
+        log(f"bot: ok ({code})")
+        return
+    fails = state.get(key, 0) + 1
+    state[key] = fails
+    save_state(state)
+    log(f"BOT DOWN code={code or 'timeout'} ({fails}/{BOT_FAIL_RESTART})")
+    notify(f"⚠️ Бот не отвечает ({code or 'timeout'}), попытка {fails}/{BOT_FAIL_RESTART}")
+    if fails >= BOT_FAIL_RESTART:
+        subprocess.run(["systemctl", "restart", "dag-bot"], capture_output=True, timeout=120)
+        state[key] = 0
+        save_state(state)
+        notify("🔄 Сторож: перезапустил бота (dag-bot)")
+
+
 def check_dns():
     for dom, expect in DOMAINS.items():
         try:
@@ -223,5 +252,6 @@ if __name__ == "__main__":
     check_panel_core()
     check_nodes()
     check_exits()
+    check_bot()
     check_dns()
     check_source_ip()

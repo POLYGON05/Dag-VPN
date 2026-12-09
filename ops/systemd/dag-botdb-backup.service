@@ -1,0 +1,7 @@
+[Unit]
+Description=Backup bot DB (users, balances, payments, referrals)
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/bin/dag-botdb-backup.py

@@ -184,13 +184,22 @@ DB.commit()
 
 
 def add_payment(tg_id, username, tariff, method, amount, txid=""):
-    cur = DB.execute(
-        "INSERT INTO payments (tg_id, username, tariff, method, amount, txid, created_at) "
-        "VALUES (?,?,?,?,?,?,?)",
-        (tg_id, username, tariff, method, amount, txid, int(time.time())),
-    )
-    DB.commit()
-    return cur.lastrowid
+    """Запись платежа. Идемпотентно по непустому txid:
+    повторная запись того же txid не создаёт дубль, а возвращает id существующей."""
+    try:
+        cur = DB.execute(
+            "INSERT INTO payments (tg_id, username, tariff, method, amount, txid, created_at) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (tg_id, username, tariff, method, amount, txid, int(time.time())),
+        )
+        DB.commit()
+        return cur.lastrowid
+    except sqlite3.IntegrityError:
+        # такой txid уже есть (partial UNIQUE на payments.txid)
+        DB.rollback()
+        row = DB.execute("SELECT id FROM payments WHERE txid=?", (txid,)).fetchone()
+        print("add_payment: дубль txid", txid, "→ существующий id", row[0] if row else None, flush=True)
+        return row[0] if row else None
 
 
 # ----------------------------- Пользователи и бонус -----------------------------
@@ -239,6 +248,23 @@ except Exception:
 try:
     DB.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_referrals_referee "
                "ON referrals(referee_tg_id)")
+    DB.commit()
+except Exception:
+    pass
+
+# Идемпотентность платежей на уровне БД: один непустой txid — одна запись.
+# Пустые txid (крипта, звёзды, пробный) намеренно не ограничиваем.
+try:
+    DB.execute(
+        "DELETE FROM payments WHERE txid IS NOT NULL AND txid != '' AND id NOT IN "
+        "(SELECT MIN(id) FROM payments WHERE txid IS NOT NULL AND txid != '' GROUP BY txid)"
+    )
+    DB.commit()
+except Exception:
+    pass
+try:
+    DB.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_txid ON payments(txid) "
+               "WHERE txid IS NOT NULL AND txid != ''")
     DB.commit()
 except Exception:
     pass
@@ -877,7 +903,9 @@ async def token_refresher():
         await asyncio.sleep(6 * 3600)
 
 
-WATCHDOG_TOKEN = os.environ.get("WATCHDOG_TOKEN", "dagwatchdog7f3")
+# Токен сторожа: только из окружения. Пустой = приём уведомлений выключен
+# (иначе пустой токен совпал бы с отсутствующим заголовком и открыл эндпоинт).
+WATCHDOG_TOKEN = os.environ.get("WATCHDOG_TOKEN", "")
 
 
 CHECK_INTERVAL = 15 * 60       # сек между проверками
@@ -2381,8 +2409,11 @@ async def api_platega_callback(request):
     """Колбэк Platega: CONFIRMED → активация подписки. URL задаётся в кабинете платёжки."""
     if not PLATEGA_MERCHANT or not PLATEGA_SECRET:
         return web.json_response({"ok": False}, status=503)
-    if (request.headers.get("X-MerchantId") or "") != PLATEGA_MERCHANT or \
-            (request.headers.get("X-Secret") or "") != PLATEGA_SECRET:
+    # Сравнение подписи в постоянном времени (устойчиво к тайминг-атаке)
+    got_mid = request.headers.get("X-MerchantId") or ""
+    got_sec = request.headers.get("X-Secret") or ""
+    if not (hmac.compare_digest(got_mid, PLATEGA_MERCHANT)
+            and hmac.compare_digest(got_sec, PLATEGA_SECRET)):
         return web.json_response({"ok": False}, status=401)
     try:
         body = await request.json()
@@ -2528,7 +2559,9 @@ async def _tcp_ping(host, port, timeout=3.0):
 
 async def api_notify(request):
     """Уведомление владельцу от сторожевого скрипта на сервере (systemd timer)."""
-    if (request.headers.get("X-Watchdog-Token") or "") != WATCHDOG_TOKEN:
+    if not WATCHDOG_TOKEN:
+        return web.json_response({"ok": False}, status=401)
+    if not hmac.compare_digest(request.headers.get("X-Watchdog-Token") or "", WATCHDOG_TOKEN):
         return web.json_response({"ok": False}, status=401)
     try:
         body = await request.json()
