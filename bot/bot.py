@@ -594,6 +594,7 @@ async def api_sub(request):
         asyncio.create_task(notify_device_refused(request.app["bot"], f"u{uid}", d_used, d_limit))
         return device_limit_response(d_used, d_limit)
     note_device_ua(f"u{uid}", request)
+    note_hwid(f"u{uid}", request)
     # INCY/INCY Connect: отдаём только VLESS и без routing-профиля —
     # их ядро отклоняло подписку с hysteria2-ссылками («ядро не приняло параметры конфигурации»).
     # Вернуть HY2/routing можно будет, когда выясним, какой именно элемент ломает импорт.
@@ -1790,6 +1791,7 @@ async def devreset(cb: CallbackQuery):
         return
     _DEVICE_REFUSE_NOTICE[key] = now
     DB.execute("DELETE FROM user_devices WHERE username=?", (username,))
+    DB.execute("DELETE FROM hwid_devices WHERE username=?", (username,))
     DB.commit()
     print("devices reset (bot):", username, flush=True)
     await cb.answer("Список устройств сброшен")
@@ -2543,9 +2545,12 @@ async def api_platega_callback(request):
         return web.json_response({"ok": True})
     if DB.execute("SELECT 1 FROM payments WHERE txid=?", (txid,)).fetchone():
         return web.json_response({"ok": True})  # повторный колбэк — уже обработан
+    if not claim_tx(txid):
+        return web.json_response({"ok": True})  # опрос успел раньше
     try:
         await do_activate(tg_id, tariff, t, request.app["bot"])
     except Exception as e:
+        release_tx(txid)
         print("platega callback activate error:", repr(e), flush=True)
         return web.json_response({"ok": False}, status=500)
     add_payment(tg_id, "-", tariff, "platega", t["rub"], txid)
@@ -2632,9 +2637,12 @@ async def api_platega_check(request):
     if not t:
         return web.json_response({"ok": False, "error": "Тариф не найден"}, status=400)
     if not DB.execute("SELECT 1 FROM payments WHERE txid=?", (tx,)).fetchone():
+        if not claim_tx(tx):
+            return web.json_response({"ok": True, "status": "paid"})  # уже активировано параллельно
         try:
             await do_activate(uid, tariff, t, request.app["bot"])
         except Exception as e:
+            release_tx(tx)
             print("platega check activate error:", repr(e), flush=True)
             return web.json_response({"ok": False, "error": "Ошибка активации, напишите в поддержку"}, status=500)
         add_payment(uid, "-", tariff, "platega", t["rub"], tx)
@@ -3269,6 +3277,7 @@ async def api_subw(request):
     if not allow:
         return device_limit_response(d_used, d_limit)
     note_device_ua(o["mz_user"], request)
+    note_hwid(o["mz_user"], request)
     body = build_sub_for(o["mz_user"], with_hy2=True)
     if not body:
         return web.json_response({"ok": False}, status=404)
@@ -3330,6 +3339,13 @@ def note_device_ua(username, request):
 
 
 def devices_used(username, window=DEVICE_WINDOW):
+    """Сколько устройств сейчас. Если клиент присылает HWID — считаем точнее по нему."""
+    try:
+        h = hwid_used(username)
+        if h:
+            return h
+    except Exception:
+        pass
     try:
         row = DB.execute(
             "SELECT COUNT(DISTINCT ip) FROM user_devices WHERE username=? AND last_seen>=?",
@@ -3341,6 +3357,14 @@ def devices_used(username, window=DEVICE_WINDOW):
 
 def devices_list(username, window=DEVICE_WINDOW):
     try:
+        hw = DB.execute(
+            "SELECT hwid, os, model, last_seen FROM hwid_devices WHERE username=? AND last_seen>=? "
+            "ORDER BY last_seen DESC LIMIT 20",
+            (username, int(time.time()) - HWID_ALIVE)).fetchall()
+        if hw:
+            return [{"ip": (r[2] or r[1] or "устройство"),
+                     "node": "hwid", "seen": r[3], "ua": (r[1] or ""),
+                     "hwid": (r[0] or "")[:8]} for r in hw]
         return [{"ip": r[0], "node": r[1], "seen": r[2], "ua": r[3]} for r in DB.execute(
             "SELECT ip, node, last_seen, ua FROM user_devices WHERE username=? AND last_seen>=? "
             "ORDER BY last_seen DESC LIMIT 20",
@@ -3488,13 +3512,22 @@ _DEVICE_REFUSE_NOTICE = {}     # чтобы не спамить клиенту �
 def sub_gate(username, request):
     """Проверка лимита при ВЫДАЧЕ подписки.
 
-    Возвращает (allow, used, limit). Уже известному устройству подписка обновляется всегда,
-    новому — только если есть свободное место. Так 4-е устройство не получит конфиг,
-    а существующие продолжат работать (и обновлять подписку).
+    Если клиент присылает HWID — считаем по hardware-id (точно). Иначе по IP за 15 минут.
+    Известному устройству подписка обновляется всегда, новому — только при свободном месте.
     """
     try:
         limit = devices_limit_for(username)
-        used = devices_used(username)
+        hwid = request_hwid(request)
+        if hwid:
+            cnt = hwid_used(username)
+            known = DB.execute(
+                "SELECT 1 FROM hwid_devices WHERE username=? AND hwid=?",
+                (username, hwid)).fetchone()
+            return (True, cnt, limit) if (known or cnt < limit) else (False, cnt, limit)
+        # без HWID: считаем только по IP
+        used = int(DB.execute(
+            "SELECT COUNT(DISTINCT ip) FROM user_devices WHERE username=? AND last_seen>=?",
+            (username, int(time.time()) - DEVICE_WINDOW)).fetchone()[0] or 0)
         if used < limit:
             return True, used, limit
         ip = device_client_ip(request)
@@ -3558,9 +3591,89 @@ async def api_devices_reset(request):
         return web.json_response({"ok": False, "error": "Сбросить можно раз в час"}, status=429)
     _DEVICE_REFUSE_NOTICE[key] = now
     DB.execute("DELETE FROM user_devices WHERE username=?", (username,))
+    DB.execute("DELETE FROM hwid_devices WHERE username=?", (username,))
     DB.commit()
     print("devices reset:", username, flush=True)
     return web.json_response({"ok": True, "limit": devices_limit_for(username)})
+
+
+# Атомарный захват платежа: гарантирует ровно одну активацию, даже если webhook
+# и опрос мини-аппа придут одновременно (иначе клиент получил бы две подписки и два сообщения).
+DB.execute("""CREATE TABLE IF NOT EXISTS pay_claims (
+    tx TEXT PRIMARY KEY,
+    ts INTEGER
+)""")
+DB.commit()
+
+
+def claim_tx(tx):
+    if not tx:
+        return True
+    try:
+        DB.execute("INSERT INTO pay_claims (tx, ts) VALUES (?,?)", (str(tx)[:120], int(time.time())))
+        DB.commit()
+        return True
+    except sqlite3.IntegrityError:
+        DB.rollback()
+        return False
+
+
+def release_tx(tx):
+    try:
+        DB.execute("DELETE FROM pay_claims WHERE tx=?", (str(tx)[:120],))
+        DB.commit()
+    except Exception:
+        pass
+
+
+# ---- HWID: точный учёт устройств, если клиент присылает hardware-id ----
+DB.execute("""CREATE TABLE IF NOT EXISTS hwid_devices (
+    username TEXT NOT NULL,
+    hwid TEXT NOT NULL,
+    os TEXT,
+    model TEXT,
+    last_seen INTEGER,
+    PRIMARY KEY (username, hwid)
+)""")
+DB.commit()
+
+HWID_ALIVE = 30 * 86400  # устройство считаем «своим», если появлялось за 30 дней
+
+
+def request_hwid(request):
+    for name in ("X-Hwid", "X-HWID", "X-Device-Id"):
+        v = (request.headers.get(name) or "").strip()
+        if v:
+            return v[:64]
+    return ""
+
+
+def note_hwid(username, request):
+    hwid = request_hwid(request)
+    if not hwid:
+        return
+    try:
+        os_ = (request.headers.get("X-Ver-OS") or request.headers.get("X-Device-OS") or "")[:32]
+        model = (request.headers.get("X-Device-Model") or "")[:40]
+        DB.execute(
+            "INSERT INTO hwid_devices (username, hwid, os, model, last_seen) VALUES (?,?,?,?,?) "
+            "ON CONFLICT(username, hwid) DO UPDATE SET last_seen=excluded.last_seen, "
+            "os=COALESCE(NULLIF(excluded.os,''), hwid_devices.os), "
+            "model=COALESCE(NULLIF(excluded.model,''), hwid_devices.model)",
+            (username, hwid, os_, model, int(time.time())))
+        DB.commit()
+        print("hwid:", username, (model or os_ or "-"), flush=True)
+    except Exception as e:
+        print("note_hwid error:", repr(e), flush=True)
+
+
+def hwid_used(username):
+    try:
+        row = DB.execute("SELECT COUNT(*) FROM hwid_devices WHERE username=? AND last_seen>=?",
+                         (username, int(time.time()) - HWID_ALIVE)).fetchone()
+        return int(row[0] or 0) if row else 0
+    except Exception:
+        return 0
 
 
 async def start_api(bot):
