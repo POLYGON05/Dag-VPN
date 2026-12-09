@@ -246,10 +246,6 @@
     font-size:20px;flex:0 0 40px}
   .sheet-it b{display:block;font-size:14.5px}
   .pm-sub{display:block;font-size:12px;color:var(--muted);margin-top:1px}
-  .paycheck{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(98px + env(safe-area-inset-bottom));
-    z-index:60;background:var(--grad-btn);color:#04121a;font-weight:800;font-size:14px;padding:13px 28px;
-    border-radius:999px;border:0;cursor:pointer;box-shadow:0 10px 30px rgba(45,150,255,.45)}
-  .paycheck:active{transform:translateX(-50%) scale(.96)}
   /* ---------- premium polish ---------- */
   body::before,body::after{content:"";position:fixed;border-radius:50%;filter:blur(90px);
     opacity:.45;pointer-events:none;z-index:0}
@@ -694,8 +690,6 @@
   </div>
 </div>
 
-<button class="paycheck" id="paycheck" style="display:none">✅ Я оплатил — проверить</button>
-
 <!-- Экран для тех, кто открыл ссылку вне Telegram -->
 <div id="notg" style="display:none;position:fixed;inset:0;z-index:9999;
   background:radial-gradient(1200px 600px at 50% -10%,#13243c 0%,#070b12 60%,#05080e 100%);
@@ -866,7 +860,7 @@ async function payCard(){
     const j = await r.json();
     if (j && j.ok && j.redirect){
       pendingTx = j.tx;
-      el("paycheck").style.display = "flex";
+      startPayPolling();
       toast("Открываю страницу оплаты…");
       if (tg.openLink) tg.openLink(j.redirect); else window.open(j.redirect, "_blank");
     } else {
@@ -875,25 +869,36 @@ async function payCard(){
   } catch(_){ toast("Ошибка сети"); }
 }
 
-async function checkPay(){
-  if (!pendingTx){ toast("Нет ожидающего платежа"); return; }
-  haptic();
-  try {
-    const r = await fetch("/api/platega-check", {
-      method: "POST",
-      headers: {"Content-Type": "application/json", "X-Tg-Init-Data": tg.initData},
-      body: JSON.stringify({tx: pendingTx})
-    });
-    const j = await r.json();
-    if (j && j.ok){
-      pendingTx = "";
-      el("paycheck").style.display = "none";
-      toast(j.topup ? ("✅ Баланс пополнен на " + j.topup + " ₽") : "✅ Оплата получена — подписка активирована");
-      setTimeout(() => load(true), 900);
-    } else {
-      toast((j && j.error) || "Платёж ещё не виден");
+let payPollTimer = null, payPollTries = 0;
+
+/* Тихая проверка оплаты: сами опрашиваем сервер, без кнопки «Я оплатил» */
+function startPayPolling(){
+  payPollTries = 0;
+  clearInterval(payPollTimer);
+  payPollTimer = setInterval(async () => {
+    if (!pendingTx){ clearInterval(payPollTimer); return; }
+    payPollTries++;
+    try {
+      const r = await fetch("/api/platega-check", {
+        method: "POST",
+        headers: {"Content-Type": "application/json", "X-Tg-Init-Data": tg ? tg.initData : ""},
+        body: JSON.stringify({tx: pendingTx})
+      });
+      const j = await r.json();
+      if (j && j.ok){
+        clearInterval(payPollTimer);
+        pendingTx = "";
+        haptic();
+        toast(j.topup ? ("✅ Баланс пополнен на " + j.topup + " ₽") : "✅ Оплата получена — подписка активирована");
+        setTimeout(() => load(true), 900);
+        return;
+      }
+    } catch(_){}
+    if (payPollTries >= 24){   // 24 × 5 с ≈ 2 минуты
+      clearInterval(payPollTimer);
+      toast("Если оплата прошла — подписка включится автоматически, обновите экран чуть позже");
     }
-  } catch(_){ toast("Ошибка сети"); }
+  }, 5000);
 }
 
 async function payStars(){
@@ -1295,7 +1300,7 @@ async function topupByCard(){
     const j = await r.json();
     if (j && j.ok && j.redirect){
       pendingTx = j.tx;
-      el("paycheck").style.display = "flex";
+      startPayPolling();
       toast("Открываю страницу оплаты…");
       if (tg.openLink) tg.openLink(j.redirect); else window.open(j.redirect, "_blank");
     } else {
@@ -1335,7 +1340,6 @@ el("nav").addEventListener("click", (e) => {
 el("btn-buy").onclick = () => { track("click_buy", "renew"); showTab("page-tarifs"); el("pay-hint").hidden = false; };
 el("hdr-bal").onclick = () => { haptic(); showTopupSheet(); };
 el("pay-card").onclick = payCard;
-el("paycheck").onclick = checkPay;
 el("btn-trial").onclick = startTrial;
 el("btn-trial2").onclick = startTrial;
 el("btn-topup").onclick = () => showTopupSheet();

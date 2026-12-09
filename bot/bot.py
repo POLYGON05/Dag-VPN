@@ -2335,6 +2335,17 @@ async def api_platega_callback(request):
     if not row:
         return web.json_response({"ok": True})
     tg_id, tariff = int(row[0]), row[1]
+    # Пополнение баланса картой: тариф хранится как "topup:<сумма>"
+    if str(tariff).startswith("topup"):
+        try:
+            rub = int(str(tariff).split(":", 1)[1])
+        except Exception:
+            rub = 0
+        if rub > 0:
+            add_balance(tg_id, rub)
+            add_payment(tg_id, "-", "topup", "platega", f"{rub} RUB", txid)
+            track_event(tg_id, "topup", "platega")
+        return web.json_response({"ok": True})
     t = TARIFFS.get(tariff)
     if not t:
         return web.json_response({"ok": True})
