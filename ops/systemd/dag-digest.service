@@ -1,0 +1,8 @@
+[Unit]
+Description=DAG VPN daily digest
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=WATCHDOG_TOKEN=CHANGE_ME
+ExecStart=/opt/dagbot/venv/bin/python /opt/dagbot/digest.py

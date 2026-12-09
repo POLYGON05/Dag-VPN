@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""DAG VPN — сторож (systemd-таймер, каждые 5 минут).
+
+Панель переехала на i5: проверяем её по Tailscale-мосту (socat 100.125.219.11:8001).
+Ядро 8443 на Швеции теперь поднимает УЗЕЛ (marzban-node), а не панель.
+Панель НЕ перезапускаем локально (контейнер панели на Швеции остановлен).
+"""
+import json
+import os
+import re
+import subprocess
+import time
+
+import httpx
+
+LOG = "/var/log/dag-monitor.log"
+STATE_FILE = "/var/lib/dag-monitor/state.json"
+NOTIFY_API = "http://127.0.0.1:8081/app/api/notify"
+TOKEN = os.environ.get("WATCHDOG_TOKEN", "")
+
+PANEL_URL = os.environ.get("PANEL_URL", "http://100.125.219.11:8001/")
+EXPECTED_SOURCE_IP = "138.124.34.53"
+DOMAINS = {
+    "app.dagvpn.pro": "138.124.34.53",
+    "panel.dagvpn.pro": "138.124.34.53",
+    "dagvpn.pro": "138.124.34.53",
+}
+EXITS = {"sweden": None, "finland": "45.15.152.206"}
+NODE_ERROR_MIN = 10
+CHECK_URL = "https://www.google.com/"
+
+
+def log(msg):
+    line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}"
+    print(line, flush=True)
+    try:
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except Exception:
+        pass
+
+
+def notify(text):
+    try:
+        httpx.post(NOTIFY_API, json={"text": text},
+                   headers={"X-Watchdog-Token": TOKEN}, timeout=10)
+    except Exception as e:
+        log(f"notify failed: {e}")
+
+
+def load_state():
+    try:
+        return json.load(open(STATE_FILE))
+    except Exception:
+        return {}
+
+
+def save_state(s):
+    try:
+        os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
+        json.dump(s, open(STATE_FILE, "w"))
+    except Exception:
+        pass
+
+
+def env_of(path):
+    d = {}
+    try:
+        for line in open(path, encoding="utf-8"):
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                d[k.strip()] = v.strip().strip('"')
+    except Exception:
+        pass
+    return d
+
+
+def marzban_token():
+    env = env_of("/opt/dagbot/.env")
+    url = env.get("MARZBAN_URL", "http://127.0.0.1:8000").rstrip("/")
+    try:
+        r = httpx.post(url + "/api/admin/token",
+                       data={"username": env.get("MARZBAN_USER", "admin"),
+                             "password": env.get("MARZBAN_PASS", "")}, timeout=10)
+        return url, {"Authorization": "Bearer " + r.json()["access_token"]}
+    except Exception:
+        return None, None
+
+
+def ssh(host, cmd, timeout=30):
+    try:
+        r = subprocess.run(
+            ["ssh", "-i", "/root/.ssh/id_ed25519", "-o", "StrictHostKeyChecking=no",
+             "-o", "ConnectTimeout=10", f"root@{host}", cmd],
+            capture_output=True, text=True, timeout=timeout)
+        return r.stdout.strip(), r.stderr.strip()
+    except Exception as e:
+        return "", str(e)
+
+
+def check_panel_core():
+    """Панель на i5 (через мост) + ядро узла 8443 на Швеции. Только алерт."""
+    panel = subprocess.run(
+        ["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "-m", "10", PANEL_URL],
+        capture_output=True, text=True).stdout.strip()
+    core = subprocess.run(["bash", "-c", "ss -tln | grep -c ':8443 '"],
+                          capture_output=True, text=True).stdout.strip()
+    state = load_state()
+    ok = panel in ("200", "301", "302", "307", "308") and core and int(core) >= 1
+    if ok:
+        if state.pop("panel_down", None):
+            notify("✅ Панель снова отвечает")
+            save_state(state)
+        log(f"panel={panel} core={core}")
+        return
+    since = state.get("panel_down")
+    if since is None:
+        state["panel_down"] = time.time()
+        save_state(state)
+        notify(f"⚠️ Панель не отвечает (i5 http={panel or 'timeout'}, ядро 8443={core}). "
+               f"Проверьте: ssh на i5 → cd /opt/marzban && docker compose up -d")
+    log(f"PANEL DOWN panel={panel} core={core}")
+
+
+def check_nodes():
+    url, h = marzban_token()
+    if not url:
+        return
+    try:
+        nodes = httpx.get(url + "/api/nodes", headers=h, timeout=10).json()
+    except Exception as e:
+        log(f"nodes api: {e}")
+        return
+    state = load_state()
+    for n in nodes:
+        nid = n.get("name") or n.get("id")
+        status = n.get("status")
+        addr = n.get("address")
+        key = f"node_err_{nid}"
+        if status in ("connected", "disabled"):
+            if key in state:
+                del state[key]
+                notify(f"✅ Узел «{nid}» снова connected")
+            continue
+        since = state.get(key)
+        if since is None:
+            state[key] = time.time()
+            notify(f"⚠️ Узел «{nid}» в статусе «{status}». Слежу, перезапущу при затяжном сбое.")
+        elif time.time() - since > NODE_ERROR_MIN * 60:
+            log(f"node {nid} error > {NODE_ERROR_MIN}мин — рестарт")
+            notify(f"🔄 Сторож: узел «{nid}» в «error» дольше {NODE_ERROR_MIN} мин. Перезапускаю…")
+            if addr == "138.124.34.53":
+                subprocess.run(["docker", "restart", "marzban-node"], capture_output=True, timeout=120)
+            elif addr:
+                ssh(addr, "docker restart marzban-node")
+            state[key] = time.time()
+    save_state(state)
+
+
+def check_exits():
+    for name, host in EXITS.items():
+        if host:
+            code, _ = ssh(host, f"curl -s -o /dev/null -w '%{{http_code}}' -m 12 {CHECK_URL}")
+        else:
+            code = subprocess.run(
+                ["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "-m", "12", CHECK_URL],
+                capture_output=True, text=True).stdout.strip()
+        ok = code in ("200", "301", "302", "307", "308")
+        log(f"exit {name}: {code}")
+        if not ok:
+            notify(f"⚠️ Выход «{name}» не открывает интернет ({CHECK_URL} → {code or 'timeout'})")
+
+
+def check_dns():
+    for dom, expect in DOMAINS.items():
+        try:
+            out = subprocess.run(["getent", "hosts", dom], capture_output=True, text=True).stdout.strip()
+            ips = re.findall(r"\d+\.\d+\.\d+\.\d+", out)
+        except Exception:
+            ips = []
+        if expect not in (ips or []):
+            notify(f"⚠️ DNS: {dom} → {ips or 'не резолвится'} (ожидал {expect})")
+        else:
+            log(f"dns {dom}: ok")
+
+
+def check_source_ip():
+    ip = subprocess.run(["curl", "-s", "-m", "8", "https://ifconfig.me"],
+                        capture_output=True, text=True).stdout.strip()
+    if ip != EXPECTED_SOURCE_IP:
+        notify(f"⚠️ Исходящий IP сервера: {ip} (ожидал {EXPECTED_SOURCE_IP})")
+    else:
+        log(f"source ip: ok ({ip})")
+
+
+if __name__ == "__main__":
+    check_panel_core()
+    check_nodes()
+    check_exits()
+    check_dns()
+    check_source_ip()

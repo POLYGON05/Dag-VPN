@@ -1,0 +1,12 @@
+[Unit]
+Description=DAG VPN monitor (panel, core, nodes, exits, DNS, source IP)
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Токен берётся из окружения — пропишите свой (тот же, что в боте WATCHDOG_TOKEN)
+Environment=WATCHDOG_TOKEN=CHANGE_ME
+# Адрес панели: после переезда на i5 — мост через Tailscale
+Environment=PANEL_URL=http://100.125.219.11:8001/
+ExecStart=/opt/dagbot/venv/bin/python /opt/dagbot/monitor.py

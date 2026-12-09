@@ -1,0 +1,13 @@
+[Unit]
+Description=DAG panel bridge (Tailscale -> 127.0.0.1:8000)
+# Marzban без SSL всегда слушает 127.0.0.1, поэтому снаружи нужен мост.
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/socat TCP-LISTEN:8001,bind=100.125.219.11,fork,reuseaddr TCP:127.0.0.1:8000
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
