@@ -3033,7 +3033,8 @@ async def api_web_tariffs(request):
             "ton": round(t["rub"] / 430, 3),
         })
     out.sort(key=lambda r: (r["rub"], r["days"]))
-    return web.json_response({"ok": True, "tariffs": out, "crypto": CRYPTO_ENABLED})
+    return web.json_response({"ok": True, "tariffs": out, "crypto": CRYPTO_ENABLED,
+                              "email_ready": bool(SMTP_HOST and SMTP_FROM)})
 
 
 async def api_web_order(request):
@@ -3046,6 +3047,11 @@ async def api_web_order(request):
     email = validate_email(data.get("email"))
     if plan not in TARIFFS:
         return web.json_response({"ok": False, "error": "Неизвестный тариф"}, status=400)
+    if not email:
+        return web.json_response(
+            {"ok": False,
+             "error": "Укажите e-mail — на него придёт ключ, и по нему можно восстановить доступ"},
+            status=400)
     t = TARIFFS[plan]
     token = web_new_token()
     rub = int(t["rub"])

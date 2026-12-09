@@ -73,10 +73,10 @@
       <div class="m" data-m="crypto">💎 Крипта</div>
     </div>
 
-    <input id="email" type="email" inputmode="email" autocomplete="email"
+    <input id="email" type="email" inputmode="email" autocomplete="email" required
            placeholder="E-mail — пришлём ключ и поможем восстановить доступ">
-    <p class="small" style="margin:-4px 0 12px">
-      Необязательно, но с почтой вы не потеряете доступ при потере ссылки.
+    <p class="small" id="email-hint" style="margin:-4px 0 12px">
+      Обязательно: на этот адрес придёт ключ, и по нему можно восстановить доступ.
     </p>
 
     <button class="btn" id="pay">Оплатить</button>
@@ -156,6 +156,10 @@ async function loadTariffs(){
       const cm = document.querySelector('.m[data-m="crypto"]');
       if (cm) cm.style.display = 'none';
     }
+    // пока SMTP не настроен — честно просим сохранить страницу
+    if (!d.email_ready){
+      $('email-hint').innerHTML = 'Обязательно. Ключ сразу откроется на этой странице — сохраните её в закладки.';
+    }
   } catch(e){
     $('tariffs').innerHTML = '<div class="card">Не удалось загрузить тарифы. Обновите страницу.</div>';
   }
@@ -206,8 +210,16 @@ document.querySelectorAll('.m').forEach(el => el.onclick = () => {
 
 $('pay').onclick = async () => {
   if (!chosen) return;
-  $('pay').disabled = true;
   const email = ($('email').value || '').trim();
+  const okMail = /^[^@\s]{1,64}@[^@\s]{1,186}\.[A-Za-z]{2,}$/.test(email);
+  if (!okMail){
+    $('email').style.borderColor = '#ff7a7a';
+    $('email').focus();
+    $('email-hint').innerHTML = '<span class="warn">Укажите e-mail — без него не сможем выдать ключ и восстановить доступ.</span>';
+    return;
+  }
+  $('email').style.borderColor = '';
+  $('pay').disabled = true;
   try {
     const r = await fetch('/api/web/order', {
       method: 'POST', headers: {'Content-Type':'application/json'},
