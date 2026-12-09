@@ -2117,6 +2117,7 @@ async def admin_decision(cb: CallbackQuery):
         set_payment_status(pid, "paid" if ok else "rejected")
         if ok:
             asyncio.create_task(send_order_email(token))
+            asyncio.create_task(notify_web_purchase(request.app["bot"], token))
         await cb.message.edit_text(
             cb.message.text + ("\n\n✅ Подтверждено" if ok
                                else "\n\n⚠️ Не удалось активировать (смотри лог)"))
@@ -2474,6 +2475,7 @@ async def api_platega_callback(request):
         if not activate_web_order(token):
             return web.json_response({"ok": False}, status=500)
         asyncio.create_task(send_order_email(token))
+        asyncio.create_task(notify_web_purchase(request.app["bot"], token))
         return web.json_response({"ok": True})
     # Пополнение баланса картой: тариф хранится как "topup:<сумма>"
     if str(tariff).startswith("topup"):
@@ -2561,6 +2563,7 @@ async def api_platega_check(request):
         if not activate_web_order(token):
             return web.json_response({"ok": False, "error": "Не удалось активировать"}, status=500)
         asyncio.create_task(send_order_email(token))
+        asyncio.create_task(notify_web_purchase(request.app["bot"], token))
         return web.json_response({"ok": True, "status": "paid", "sub_url": subw_url(token)})
     # Пополнение баланса картой: тариф хранится как "topup:<сумма>"
     if str(tariff).startswith("topup"):
@@ -2961,6 +2964,26 @@ async def send_order_email(token, force=False):
     return ok
 
 
+async def notify_web_purchase(bot, token):
+    """Сообщение владельцу о покупке с сайта (о карточных раньше не было слышно вовсе)."""
+    try:
+        o = web_order(token)
+        if not o:
+            return
+        t = TARIFFS.get(o["plan"]) or {}
+        kind = "продление" if o["mz_user"] and not o["mz_user"].startswith("w") else "новый ключ"
+        await bot.send_message(
+            ADMIN_ID,
+            f"💰 Покупка с сайта\n"
+            f"Тариф: {t.get('title', o['plan'])} — {o['amount_rub']} ₽\n"
+            f"Почта: {o.get('email') or '—'}\n"
+            f"Способ: {'карта/СБП' if o.get('method') == 'card' else o.get('method')}\n"
+            f"Пользователь: {o['mz_user'] or '—'} ({kind})",
+        )
+    except Exception as e:
+        print("web notify error:", repr(e), flush=True)
+
+
 async def api_web_recover(request):
     """Восстановление доступа: письмо со ссылкой на заказ. Ничего не раскрываем."""
     try:
@@ -3003,15 +3026,36 @@ def subw_url(token):
     return f"https://app.dagvpn.pro/api/subw/{token}"
 
 
+def web_known_user(o):
+    """Продление: если на этот e-mail уже есть оплаченный заказ — тот же пользователь Marzban.
+
+    Иначе повторная покупка с сайта создавала бы ВТОРУЮ подписку вместо продления.
+    """
+    email = (o.get("email") or "").strip().lower()
+    if not email:
+        return None
+    row = DB.execute(
+        "SELECT mz_user FROM web_orders WHERE lower(email)=? AND status='paid' "
+        "AND mz_user IS NOT NULL AND mz_user != '' ORDER BY id DESC LIMIT 1",
+        (email,)).fetchone()
+    return row[0] if row and row[0] else None
+
+
 def activate_web_order(token):
-    """Оплата подтверждена → создаём пользователя в Marzban строго один раз."""
+    """Оплата подтверждена → создаём/продлеваем пользователя в Marzban строго один раз.
+
+    Повторный вызов для уже оплаченного заказа — это успех (True), а не ошибка:
+    иначе платёжка, повторив webhook, получала бы 500 и ретраила бесконечно.
+    """
     o = web_order(token)
-    if not o or o["status"] == "paid":
+    if not o:
         return False
+    if o["status"] == "paid":
+        return True
     t = TARIFFS.get(o["plan"])
     if not t:
         return False
-    username = o["mz_user"] or ("w" + token[:14])
+    username = o["mz_user"] or web_known_user(o) or ("w" + token[:14])
     try:
         mb_create_user(username, t["days"], t.get("gb"))
     except Exception as e:
@@ -3020,6 +3064,12 @@ def activate_web_order(token):
     DB.execute("UPDATE web_orders SET status='paid', mz_user=?, paid_at=? WHERE token=?",
                (username, int(time.time()), token))
     DB.commit()
+
+    # Карточные покупки с сайта раньше не попадали в payments — выручка была не видна
+    if (o.get("method") or "card") == "card":
+        add_payment(0, (o.get("email") or "") or f"web:{token}", o["plan"], "platega",
+                    o["amount_rub"], o.get("tx") or "")
+    track_event(0, "paid", f"web:{o['plan']}")
     return True
 
 
