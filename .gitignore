@@ -10,6 +10,10 @@ ssh/
 
 # Пароли/токены в тексте
 server-facts.md
+hysteria2-fallback.md
+knowledge-base.md
+day1-quickstart.md
+day2-quickstart.md
 platega-*
 backup-marzban.sh
 backup-cron.txt
