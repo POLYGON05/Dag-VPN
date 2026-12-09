@@ -698,6 +698,28 @@
 
 <button class="paycheck" id="paycheck" style="display:none">✅ Я оплатил — проверить</button>
 
+<!-- Экран для тех, кто открыл ссылку вне Telegram -->
+<div id="notg" style="display:none;position:fixed;inset:0;z-index:9999;
+  background:radial-gradient(1200px 600px at 50% -10%,#13243c 0%,#070b12 60%,#05080e 100%);
+  padding:28px 22px;box-sizing:border-box;display:none;flex-direction:column;justify-content:center;align-items:center;text-align:center">
+  <div style="width:76px;height:76px;border-radius:22px;display:flex;align-items:center;justify-content:center;
+    font-size:38px;background:linear-gradient(160deg,rgba(61,139,255,.28),rgba(31,200,160,.22));
+    box-shadow:0 8px 30px rgba(61,139,255,.25);margin-bottom:18px">🛡️</div>
+  <div style="font-size:23px;font-weight:800;letter-spacing:.2px;color:#eaf3ff;margin-bottom:8px">DAG VPN</div>
+  <div style="color:#9fb2c8;font-size:14.5px;line-height:1.55;max-width:330px;margin-bottom:22px">
+    Приложение работает внутри Telegram — там подтягиваются ваш баланс, подписка и ключи.
+    Откройте бота и нажмите «Открыть приложение».
+  </div>
+  <a href="https://t.me/dagvpnpro_bot" style="display:block;width:100%;max-width:330px;text-decoration:none;
+    padding:16px 20px;border-radius:16px;font-weight:800;font-size:16px;color:#07121f;
+    background:linear-gradient(135deg,#5cb0ff,#37e0b0);box-shadow:0 10px 26px rgba(61,139,255,.35)">
+    Открыть @dagvpnpro_bot
+  </a>
+  <a href="https://dagvpn.pro" style="margin-top:14px;color:#8fa6bd;font-size:13.5px;text-decoration:none">
+    Что такое DAG VPN →
+  </a>
+</div>
+
 <script>
 const tg = window.Telegram ? window.Telegram.WebApp : null;
 if (tg) {
@@ -1051,12 +1073,18 @@ async function loadServers(){
   } catch(e){}
 }
 
+function showNotTg(){
+  const n = el("notg");
+  if (!n) return;
+  n.style.display = "flex";
+  document.body.style.overflow = "hidden";
+  try { if (tg && tg.expand) tg.expand(); } catch(_){}
+}
+
 async function load(silent){
   if (!tg || !tg.initData) {
-    // открыто в обычном браузере, не из Telegram
-    el("wizard").style.display = "block";
-    show("scr-hero");
-    toast("Полная версия — в Telegram-боте @dagvpnpro_bot");
+    // открыто в обычном браузере, не из Telegram — показываем понятный экран
+    showNotTg();
     return;
   }
   // мгновенный старт из кеша
