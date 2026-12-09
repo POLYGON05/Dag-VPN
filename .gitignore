@@ -1,0 +1,45 @@
+# ===== Секреты и приватные данные — НЕ коммитить =====
+ssh/
+*.pem
+*.key
+*_key
+*private*
+.env
+.env.*
+!.env.example
+
+# Пароли/токены в тексте
+server-facts.md
+platega-*
+backup-marzban.sh
+backup-cron.txt
+marzban_admin.txt
+marzban_token.json
+api.json
+
+# Конфиги VPN с ключами/UUID
+*.json
+!package.json
+!tsconfig.json
+
+# QR-коды с зашитыми ключами
+*qr*.png
+*qr*.jpg
+
+# ===== Временное / мусор =====
+.piptmp/
+__pycache__/
+*.pyc
+*.pyo
+*.bak
+*.log
+xray-client-debug.log
+
+# ===== Сборки/зависимости =====
+node_modules/
+Hiddify/
+dll-inspect/
+dstest/
+xray-test/
+proxy/
+configs/

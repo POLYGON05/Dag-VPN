@@ -1,0 +1,16 @@
+[Unit]
+Description=DAG VPN sales bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=dagbot
+WorkingDirectory=/opt/dagbot
+EnvironmentFile=/opt/dagbot/.env
+ExecStart=/opt/dagbot/.venv/bin/python bot.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

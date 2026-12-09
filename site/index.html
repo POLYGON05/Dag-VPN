@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DAG VPN — быстрый и стабильный доступ</title>
+<link rel="icon" type="image/png" href="/logo-512.png">
+<link rel="apple-touch-icon" href="/logo-512.png">
+<meta name="description" content="DAG VPN — собственный сервер, до 300 ГБ в месяц, приложения для iPhone, Android, Windows и macOS. Подключение за 60 секунд.">
+<style>
+  :root{
+    --bg:#0b0f14; --card:#111821; --card2:#0e141c; --line:#1f2a37;
+    --text:#e6edf3; --muted:#8b98a5; --accent:#58a6ff; --green:#3fb950;
+    --radius:16px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth}
+  body{
+    background:radial-gradient(1200px 600px at 50% -200px,#12202f 0%,var(--bg) 60%);
+    color:var(--text); font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Ubuntu,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  a{color:var(--accent);text-decoration:none}
+  .wrap{max-width:1060px;margin:0 auto;padding:0 20px}
+  header{position:sticky;top:0;z-index:10;background:rgba(11,15,20,.75);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+  .nav{display:flex;align-items:center;justify-content:space-between;height:64px}
+  .logo{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:.3px;font-size:20px}
+  .logo .dot{width:12px;height:12px;border-radius:50%;background:linear-gradient(135deg,#58a6ff,#3fb950);display:inline-block}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:12px 22px;border-radius:12px;font-weight:700;border:1px solid transparent;cursor:pointer;transition:.15s}
+  .btn-primary{background:var(--green);color:#04140a}
+  .btn-primary:hover{filter:brightness(1.08)}
+  .btn-ghost{border-color:var(--line);color:var(--text)}
+  .btn-ghost:hover{border-color:var(--accent)}
+  .btn-block{width:100%}
+  .hero{padding:84px 0 50px;text-align:center}
+  .badge{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border:1px solid var(--line);border-radius:999px;color:var(--muted);font-size:14px;margin-bottom:22px}
+  .badge i{width:8px;height:8px;border-radius:50%;background:var(--green);display:inline-block}
+  h1{font-size:clamp(30px,5vw,52px);line-height:1.15;letter-spacing:-.5px;margin-bottom:18px}
+  h1 span{background:linear-gradient(90deg,#58a6ff,#3fb950);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .lead{color:var(--muted);font-size:clamp(16px,2.2vw,19px);max-width:640px;margin:0 auto 30px}
+  .hero .cta{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:34px 0 0}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px;text-align:center}
+  .stat b{display:block;font-size:22px;margin-bottom:2px}
+  .stat span{color:var(--muted);font-size:14px}
+  section{padding:56px 0}
+  h2{font-size:clamp(24px,3.4vw,34px);letter-spacing:-.3px;margin-bottom:10px;text-align:center}
+  .sub{color:var(--muted);text-align:center;max-width:620px;margin:0 auto 34px}
+  .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:22px;display:flex;flex-direction:column;gap:6px;transition:.15s}
+  .card:hover{border-color:#2d3f55;transform:translateY(-2px)}
+  .card.hot{border-color:var(--green);box-shadow:0 0 0 1px var(--green) inset}
+  .card .tag{font-size:12px;font-weight:700;letter-spacing:.6px;color:var(--green);text-transform:uppercase}
+  .card h3{font-size:17px;margin-top:2px}
+  .price{font-size:30px;font-weight:800;margin:6px 0 0}
+  .price small{font-size:14px;color:var(--muted);font-weight:500}
+  .card ul{list-style:none;margin:10px 0 16px;color:var(--muted);font-size:14px}
+  .card ul li::before{content:"•";color:var(--green);margin-right:8px}
+  .card .btn{margin-top:auto}
+  .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;counter-reset:s}
+  .step{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:22px;position:relative}
+  .step::before{counter-increment:s;content:counter(s);position:absolute;top:16px;right:18px;font-size:38px;font-weight:900;color:#1b2735}
+  .step h3{font-size:17px;margin-bottom:6px}
+  .step p{color:var(--muted);font-size:15px}
+  .app-list{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+  .app{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;display:flex;align-items:center;gap:10px}
+  .app b{font-size:15px}
+  .app span{color:var(--muted);font-size:13px}
+  .faq{max-width:760px;margin:0 auto}
+  details{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:10px}
+  details summary{cursor:pointer;font-weight:600;list-style:none}
+  details summary::-webkit-details-marker{display:none}
+  details summary::after{content:"+";float:right;color:var(--muted)}
+  details[open] summary::after{content:"–"}
+  details p{color:var(--muted);margin-top:10px;font-size:15px}
+  .cta-band{background:linear-gradient(135deg,#0f2337,#0d1b12);border:1px solid var(--line);border-radius:22px;padding:40px 26px;text-align:center;margin:10px 0}
+  .cta-band h2{margin-bottom:8px}
+  .cta-band p{color:var(--muted);margin-bottom:22px}
+  footer{border-top:1px solid var(--line);padding:28px 0;color:var(--muted);font-size:14px}
+  .foot{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+  @media(max-width:900px){.cards{grid-template-columns:repeat(2,1fr)}.grid3,.steps{grid-template-columns:1fr}.app-list{grid-template-columns:repeat(2,1fr)}}
+  @media(max-width:560px){.cards{grid-template-columns:1fr}.app-list{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap nav">
+    <div class="logo"><span class="dot"></span>DAG VPN</div>
+    <a class="btn btn-primary" href="https://t.me/dagvpnpro_bot" style="padding:9px 18px">Запустить</a>
+  </div>
+</header>
+
+<main>
+  <section class="hero wrap">
+    <div class="badge"><i></i> Серверы в Швеции · канал до 1 Гбит/с</div>
+    <h1>Свой VPN-сервер.<br><span>Быстро, стабильно, без логов</span></h1>
+    <p class="lead">Личный доступ на собственном сервере: приложения для iPhone, Android, Windows и macOS, до 300 ГБ в месяц и поддержка в Telegram. Подключение — 60 секунд.</p>
+    <div class="cta">
+      <a class="btn btn-primary" href="https://t.me/dagvpnpro_bot">Открыть бот →</a>
+      <a class="btn btn-ghost" href="#tariffs">Тарифы</a>
+    </div>
+    <div class="grid3">
+      <div class="stat"><b>1 Гбит/с</b><span>пропускная способность</span></div>
+      <div class="stat"><b>300 ГБ</b><span>трафика в месяц</span></div>
+      <div class="stat"><b>0 логов</b><span>истории посещений</span></div>
+    </div>
+  </section>
+
+  <section id="features" class="wrap">
+    <h2>Почему DAG</h2>
+    <p class="sub">Мы используем собственный сервер и современный протокол VLESS + Reality — то же, что у крупных сервисов, но без посредников.</p>
+    <div class="grid3">
+      <div class="stat"><b>🇸🇪 Швеция</b><span>низкий пинг из РФ, 30–40 мс</span></div>
+      <div class="stat"><b>⚡️ 300 Мбит/с+</b><span>достаточно для 4K и торрентов</span></div>
+      <div class="stat"><b>🔒 Шифрование</b><span>Reality маскирует трафик под HTTPS</span></div>
+      <div class="stat"><b>🏦 Банки работают</b><span>банковские приложения и сервисы — без переключений</span></div>
+      <div class="stat"><b>🔄 Запасной маршрут</b><span>не открывается? Переключение в 1 тап — кнопка «Резервный вход» в боте</span></div>
+      <div class="stat"><b>🚫 Нет автопродления</b><span>списания только когда вы сами оплачиваете</span></div>
+      <div class="stat"><b>🎬 Стриминг</b><span>видео и звонки на полной скорости</span></div>
+      <div class="stat"><b>💬 Поддержка в Telegram</b><span>отвечаем в боте, без почты и тикетов</span></div>
+    </div>
+  </section>
+
+  <section id="tariffs" class="wrap">
+    <h2>Тарифы</h2>
+    <p class="sub">Оплата Telegram Stars или криптой (USDT / TON). Карту РФ и СБП подключаем.</p>
+    <div class="cards">
+      <div class="card">
+        <div class="tag">Пробный</div>
+        <h3>7 дней</h3>
+        <div class="price">49 ₽</div>
+        <ul><li>1 устройство</li><li>20 ГБ</li><li>все протоколы</li></ul>
+        <a class="btn btn-ghost btn-block" href="https://t.me/dagvpnpro_bot?start=trial">Попробовать</a>
+      </div>
+      <div class="card">
+        <div class="tag">PLUS</div>
+        <h3>200 ГБ · 1 устр.</h3>
+        <div class="price">119 ₽ <small>/ мес</small></div>
+        <ul><li>288 ₽ / 3 мес</li><li>900 ₽ / год</li><li>трафик обновляется ежемесячно</li></ul>
+        <a class="btn btn-ghost btn-block" href="https://t.me/dagvpnpro_bot?start=plus">Подключить</a>
+      </div>
+      <div class="card">
+        <div class="tag">PRO</div>
+        <h3>400 ГБ · 2 устр.</h3>
+        <div class="price">199 ₽ <small>/ мес</small></div>
+        <ul><li>498 ₽ / 3 мес</li><li>1500 ₽ / год</li><li>Kill Switch и исключения в клиенте</li></ul>
+        <a class="btn btn-ghost btn-block" href="https://t.me/dagvpnpro_bot?start=pro">Подключить</a>
+      </div>
+      <div class="card hot">
+        <div class="tag">Хит</div>
+        <h3>ULTIMA · 600 ГБ · 3 устр.</h3>
+        <div class="price">299 ₽ <small>/ мес</small></div>
+        <ul><li>747 ₽ / 3 мес</li><li>2292 ₽ / год (~191 ₽/мес)</li><li>Kill Switch, исключения, приоритетная поддержка</li></ul>
+        <a class="btn btn-primary btn-block" href="https://t.me/dagvpnpro_bot?start=ultima">Подключить</a>
+      </div>
+      <div class="card">
+        <div class="tag">FAMILY</div>
+        <h3>2000 ГБ · 10 устр.</h3>
+        <div class="price">499 ₽ <small>/ мес</small></div>
+        <ul><li>1191 ₽ / 3 мес</li><li>3696 ₽ / год (~308 ₽/мес)</li><li>Kill Switch и исключения в клиенте</li></ul>
+        <a class="btn btn-ghost btn-block" href="https://t.me/dagvpnpro_bot?start=family">Подключить</a>
+      </div>
+    </div>
+    <p class="sub" style="margin-top:22px;font-size:14px">Оплата по дням — от 5 ₽. Приветственный бонус 100 ₽ на первый заказ, 50 ₽ за приглашённого друга. Возврат в течение 14 дней, если сервис не заработал.</p>
+  </section>
+
+  <section id="how" class="wrap">
+    <h2>Подключение за 60 секунд</h2>
+    <p class="sub">Без установки серверов, без настройки — всё делается в боте.</p>
+    <div class="steps">
+      <div class="step"><h3>1. Открой бот</h3><p>Нажми «Запустить» и выбери тариф — от 49 ₽ за пробный.</p></div>
+      <div class="step"><h3>2. Оплати</h3><p>Telegram Stars или крипта (USDT / TON). Доступ выдаётся автоматически.</p></div>
+      <div class="step"><h3>3. Установи приложение</h3><p>Отсканируй QR-код в боте, вставь ссылку — и нажми «Подключить».</p></div>
+    </div>
+  </section>
+
+  <section id="apps" class="wrap">
+    <h2>Приложения</h2>
+    <p class="sub">Бесплатные клиенты — сторонние, мы не привязаны к одному.</p>
+    <div class="app-list">
+      <div class="app"><div><b>iPhone / iPad</b><br><span>OneXray (рекомендуем), Karing</span></div></div>
+      <div class="app"><div><b>Android</b><br><span>Happ, Hiddify, v2rayNG</span></div></div>
+      <div class="app"><div><b>Windows</b><br><span>Happ, Hiddify</span></div></div>
+      <div class="app"><div><b>macOS</b><br><span>OneXray, INCY</span></div></div>
+    </div>
+  </section>
+
+  <section id="faq" class="wrap">
+    <h2>Вопросы</h2>
+    <div class="faq">
+      <details><summary>Что такое VPN и зачем он мне?</summary><p>VPN шифрует ваш интернет-трафик и направляет его через наш сервер. Это защищает данные в открытых Wi-Fi и обеспечивает стабильный доступ к привычным сайтам из любой сети.</p></details>
+      <details><summary>Это работает на телефоне и на компьютере?</summary><p>Да. Одна подписка на всех устройствах: PLUS — 1 устройство, PRO — 2, ULTIMA — 3, FAMILY — до 10 одновременно.</p></details>
+      <details><summary>Подойдёт ли для банковских приложений?</summary><p>Да. Приложения банков и сервисов продолжат работать как обычно.</p></details>
+      <details><summary>Как быстро вы отвечаете в поддержке?</summary><p>Обычно в течение 1–2 часов днём. Кнопка «🆘 Поддержка» есть в боте.</p></details>
+      <details><summary>Какая скорость?</summary><p>Сервер в Швеции с каналом до 1 Гбит/с — на практике 100–300 Мбит/с в зависимости от провайдера. Хватает на 4K, видеозвонки и торренты.</p></details>
+      <details><summary>Ведёте ли вы логи?</summary><p>Нет. Мы не храним историю посещений и не логируем трафик. Учёт ведётся только по объёму трафика для тарифов.</p></details>
+      <details><summary>Есть ли автопродление?</summary><p>Нет — списания только когда вы сами оплачиваете. Доступ просто заканчивается в конце оплаченного периода.</p></details>
+      <details><summary>Что если не заработает?</summary><p>Вернём деньги в течение 14 дней после покупки — напишите в поддержку в боте. Если что-то не подключается — поможем настроить.</p></details>
+      <details><summary>Как оплатить?</summary><p>Telegram Stars или крипта (USDT TRC20 / TON). После оплаты доступ приходит автоматически. Карта РФ и СБП — скоро.</p></details>
+      <details><summary>Как подключить iPhone?</summary><p>Скачайте OneXray из App Store (запасной — Karing), скопируйте ссылку из бота — «Мои ключи» — и добавьте её в приложении. Займёт около минуты.</p></details>
+      <details><summary>Как сменить или продлить тариф?</summary><p>В боте откройте «Тарифы» и оплатите новый период — дни прибавятся к текущей подписке, настройка приложения не потребуется.</p></details>
+      <details><summary>Мой IP изменится на шведский?</summary><p>Да, при включённом VPN внешний адрес становится адресом нашего сервера в Швеции. Приложения банков и сервисов продолжают работать как обычно.</p></details>
+    </div>
+  </section>
+
+  <section class="wrap">
+    <div class="cta-band">
+      <h2>Готовы попробовать?</h2>
+      <p>Пробный тариф — 49 ₽ за 7 дней. Без автопродления.</p>
+      <a class="btn btn-primary" href="https://t.me/dagvpnpro_bot">Открыть бот</a>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <div>© 2026 DAG VPN · <a href="https://t.me/dagvpnpro_bot">@dagvpnpro_bot</a></div>
+    <div>
+      <a href="/terms.html">Пользовательское соглашение</a> ·
+      <a href="/privacy.html">Политика конфиденциальности</a> ·
+      Поддержка: <a href="https://t.me/dagvpnpro_bot">@dagvpnpro_bot</a> · daga333@list.ru
+    </div>
+    <div>Сервис предоставляется «как есть». Оплата — по правилам платёжных систем. verplatega</div>
+    <div>
+      <a href="/kupit-vpn.html">Купить VPN</a> ·
+      <a href="/skachat-vpn.html">Скачать</a> ·
+      <a href="/nastroyka-vpn.html">Настройка</a> ·
+      <a href="/vpn-iphone.html">iPhone</a> ·
+      <a href="/vpn-android.html">Android</a> ·
+      <a href="/vpn-windows.html">Windows</a> ·
+      <a href="/vpn-mac.html">macOS</a> ·
+      <a href="/vpn-telegram.html">Telegram</a> ·
+      <a href="/vpn-youtube.html">YouTube</a> ·
+      <a href="/luchshiy-vpn.html">Как выбрать VPN</a>
+    </div>
+    <div>Названия сторонних сервисов упоминаются в информационных целях и принадлежат их правообладателям.</div>
+  </div>
+</footer>
+
+</body>
+</html>
