@@ -1060,6 +1060,7 @@ async function loadServers(){
     const d = await r.json();
     if (!d.ok) return;
     if (d.hy2_url) HY2_URL = d.hy2_url;
+    applyCryptoVisibility(d.crypto !== false);
     el("srv-list").innerHTML = d.servers.map(s => {
       const near = s.ok && s.ms < 3;
       const cls = s.ok ? (s.ms < 250 ? "good" : "") : "bad";
@@ -1071,6 +1072,14 @@ async function loadServers(){
       </div>`;
     }).join("");
   } catch(e){}
+}
+
+/* Крипта показывается только если кошелёк настроен (иначе была бы заглушка) */
+function applyCryptoVisibility(on){
+  ["tpay-usdt", "tpay-ton", "pay-crypto"].forEach(id => {
+    const n = el(id);
+    if (n) n.style.display = on ? "" : "none";
+  });
 }
 
 /* Показываем «14 дней бесплатно» только тем, кто ещё не пользовался */

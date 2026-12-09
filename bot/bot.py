@@ -16,6 +16,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import sqlite3
 import time
 import uuid
@@ -50,11 +51,29 @@ MARZBAN_URL = os.environ["MARZBAN_URL"].rstrip("/")
 MARZBAN_TOKEN = os.environ["MARZBAN_TOKEN"]
 USDT_ADDRESS = os.environ.get("USDT_ADDRESS", "ПАСТА_АДРЕС_USDT")
 TON_ADDRESS = os.environ.get("TON_ADDRESS", "ПАСТА_АДРЕС_TON")
+
+
+def _wallet_ok(addr: str) -> bool:
+    a = str(addr or "").strip()
+    return bool(a) and "ПАСТА" not in a.upper() and "PASTA" not in a.upper() and "ADDRESS" not in a.upper()
+
+
+# Показывать крипто-оплату только если кошелёк реально настроен,
+# иначе клиент увидит заглушку и не сможет заплатить.
+CRYPTO_ENABLED = _wallet_ok(USDT_ADDRESS) or _wallet_ok(TON_ADDRESS)
 CHANNEL = os.environ.get("CHANNEL", "")  # "@username" канала с обязательной подпиской (пусто = гейт выключен)
 
 # Platega: карты РФ / СБП (ключи выдаёт платёжка; пусто = оплата картой выключена)
 PLATEGA_MERCHANT = os.environ.get("PLATEGA_MERCHANT", "")
 PLATEGA_SECRET = os.environ.get("PLATEGA_SECRET", "")
+
+# Почта: отправка ключей и восстановление доступа (SMTP, аккаунт транзакционной почты)
+SMTP_HOST = os.environ.get("SMTP_HOST", "")
+SMTP_PORT = int(os.environ.get("SMTP_PORT", "587") or 587)
+SMTP_USER = os.environ.get("SMTP_USER", "")
+SMTP_PASS = os.environ.get("SMTP_PASS", "")
+SMTP_FROM = os.environ.get("SMTP_FROM", "") or SMTP_USER
+SMTP_SENDER_NAME = os.environ.get("SMTP_SENDER_NAME", "DAG VPN")
 PLATEGA_URL = "https://app.platega.io"
 
 
@@ -2096,6 +2115,8 @@ async def admin_decision(cb: CallbackQuery):
         token = uname_row.split(":", 1)[1]
         ok = activate_web_order(token)
         set_payment_status(pid, "paid" if ok else "rejected")
+        if ok:
+            asyncio.create_task(send_order_email(token))
         await cb.message.edit_text(
             cb.message.text + ("\n\n✅ Подтверждено" if ok
                                else "\n\n⚠️ Не удалось активировать (смотри лог)"))
@@ -2452,6 +2473,7 @@ async def api_platega_callback(request):
         token = str(tariff).split(":", 1)[1]
         if not activate_web_order(token):
             return web.json_response({"ok": False}, status=500)
+        asyncio.create_task(send_order_email(token))
         return web.json_response({"ok": True})
     # Пополнение баланса картой: тариф хранится как "topup:<сумма>"
     if str(tariff).startswith("topup"):
@@ -2538,6 +2560,7 @@ async def api_platega_check(request):
         token = str(tariff).split(":", 1)[1]
         if not activate_web_order(token):
             return web.json_response({"ok": False, "error": "Не удалось активировать"}, status=500)
+        asyncio.create_task(send_order_email(token))
         return web.json_response({"ok": True, "status": "paid", "sub_url": subw_url(token)})
     # Пополнение баланса картой: тариф хранится как "topup:<сумма>"
     if str(tariff).startswith("topup"):
@@ -2620,7 +2643,9 @@ async def api_servers(request):
     for (sid, name, host, port, city), (ok, ms) in zip(SERVER_NODES, results):
         out.append({"id": sid, "name": name, "city": city, "port": port,
                     "ok": ok, "ms": ms})
-    return web.json_response({"ok": True, "servers": out, "hy2_url": (HY2_SUB_LINKS[0] if HY2_SUB_LINKS else "")})
+    return web.json_response({"ok": True, "servers": out,
+                              "hy2_url": (HY2_SUB_LINKS[0] if HY2_SUB_LINKS else ""),
+                              "crypto": CRYPTO_ENABLED})
 
 
 async def api_free_trial(request):
@@ -2826,6 +2851,137 @@ try:
 except Exception:
     pass
 
+# email для восстановления доступа + флаг «письмо уже отправлено»
+try:
+    _wc = [r[1] for r in DB.execute("PRAGMA table_info(web_orders)").fetchall()]
+    if _wc and "email" not in _wc:
+        DB.execute("ALTER TABLE web_orders ADD COLUMN email TEXT")
+    if _wc and "emailed" not in _wc:
+        DB.execute("ALTER TABLE web_orders ADD COLUMN emailed INTEGER DEFAULT 0")
+    DB.commit()
+except Exception:
+    pass
+
+EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,186}\.[A-Za-z]{2,}$")
+_RECOVER_HITS = {}
+
+
+def validate_email(value) -> str:
+    v = str(value or "").strip().lower()[:190]
+    return v if EMAIL_RE.match(v) else ""
+
+
+def _smtp_send_sync(to_addr, subject, text_body, html_body):
+    import smtplib
+    from email.message import EmailMessage
+
+    msg = EmailMessage()
+    msg["From"] = f"{SMTP_SENDER_NAME} <{SMTP_FROM}>"
+    msg["To"] = to_addr
+    msg["Subject"] = subject
+    msg.set_content(text_body)
+    msg.add_alternative(html_body, subtype="html")
+
+    if SMTP_PORT == 465:
+        with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=20) as s:
+            if SMTP_USER:
+                s.login(SMTP_USER, SMTP_PASS)
+            s.send_message(msg)
+    else:
+        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=20) as s:
+            s.ehlo()
+            if s.has_extn("starttls"):
+                s.starttls()
+                s.ehlo()
+            if SMTP_USER:
+                s.login(SMTP_USER, SMTP_PASS)
+            s.send_message(msg)
+
+
+async def send_mail(to_addr, subject, text_body, html_body):
+    """Отправка письма без блокировки event loop. Без SMTP-конфига — тихо логируем."""
+    if not SMTP_HOST or not SMTP_FROM:
+        print("smtp не настроен — письмо не отправлено:", to_addr, flush=True)
+        return False
+    try:
+        await asyncio.to_thread(_smtp_send_sync, to_addr, subject, text_body, html_body)
+        print("mail sent:", to_addr, flush=True)
+        return True
+    except Exception as e:
+        print("smtp error:", repr(e), flush=True)
+        return False
+
+
+def order_email(token):
+    o = web_order(token)
+    if not o:
+        return None, None, None
+    sub = subw_url(token)
+    page = f"https://dagvpn.pro/kupit.html?t={token}"
+    title = (TARIFFS.get(o["plan"]) or {}).get("title", o["plan"])
+    text = (
+        f"Спасибо за покупку DAG VPN!\n\n"
+        f"Тариф: {title}\n\n"
+        f"Ссылка-подписка (скопируйте в приложение):\n{sub}\n\n"
+        f"Страница вашего заказа (сохраните в закладки):\n{page}\n\n"
+        f"Как подключиться:\n"
+        f"1. Установите приложение: iPhone — Happ или INCY; Android/ПК — Happ (happ.info).\n"
+        f"2. В приложении: «+» → «Добавить подписку» → вставьте ссылку.\n"
+        f"3. Нажмите «Подключить» и разрешите VPN.\n\n"
+        f"Поддержка: https://t.me/dagvpnpro_bot\n"
+    )
+    html = (
+        f"<p>Спасибо за покупку <b>DAG VPN</b>!</p>"
+        f"<p>Тариф: <b>{title}</b></p>"
+        f"<p>Ссылка-подписка:</p>"
+        f"<p style='font-family:monospace;word-break:break-all'>{sub}</p>"
+        f"<p><a href='{page}'>Страница вашего заказа</a> — сохраните её в закладки.</p>"
+        f"<p><b>Как подключиться</b></p>"
+        f"<ol><li>Установите приложение: iPhone — Happ или INCY; Android/ПК — Happ (happ.info).</li>"
+        f"<li>«+» → «Добавить подписку» → вставьте ссылку.</li>"
+        f"<li>Нажмите «Подключить» и разрешите VPN.</li></ol>"
+        f"<p>Поддержка: <a href='https://t.me/dagvpnpro_bot'>@dagvpnpro_bot</a></p>"
+    )
+    return o, text, html
+
+
+async def send_order_email(token, force=False):
+    """Письмо с ключом. force=True — при восстановлении доступа (переотправка)."""
+    o, text, html = order_email(token)
+    if not o or not o.get("email"):
+        return False
+    if not force:
+        row = DB.execute("SELECT emailed FROM web_orders WHERE token=?", (token,)).fetchone()
+        if row and row[0]:
+            return False
+    ok = await send_mail(o["email"], "Ваш ключ DAG VPN", text, html)
+    if ok:
+        DB.execute("UPDATE web_orders SET emailed=1 WHERE token=?", (token,))
+        DB.commit()
+    return ok
+
+
+async def api_web_recover(request):
+    """Восстановление доступа: письмо со ссылкой на заказ. Ничего не раскрываем."""
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    email = validate_email(data.get("email"))
+    if not email:
+        return web.json_response({"ok": True})
+    now = time.time()
+    hits = [t for t in _RECOVER_HITS.get(email, []) if now - t < 3600]
+    if len(hits) >= 3:
+        return web.json_response({"ok": True})  # лимит — тихо игнорируем
+    hits.append(now)
+    _RECOVER_HITS[email] = hits
+    for (tk,) in DB.execute(
+            "SELECT token FROM web_orders WHERE lower(email)=? AND status='paid' "
+            "ORDER BY id DESC LIMIT 3", (email,)).fetchall():
+        asyncio.create_task(send_order_email(tk, force=True))
+    return web.json_response({"ok": True})
+
 
 def web_new_token():
     return base64.urlsafe_b64encode(os.urandom(16)).decode().rstrip("=")
@@ -2833,12 +2989,14 @@ def web_new_token():
 
 def web_order(token):
     row = DB.execute(
-        "SELECT token, plan, method, tx, status, mz_user, amount_rub FROM web_orders WHERE token=?",
+        "SELECT token, plan, method, tx, status, mz_user, amount_rub, email "
+        "FROM web_orders WHERE token=?",
         (token,),
     ).fetchone()
     if not row:
         return None
-    return dict(zip(("token", "plan", "method", "tx", "status", "mz_user", "amount_rub"), row))
+    return dict(zip(("token", "plan", "method", "tx", "status", "mz_user",
+                     "amount_rub", "email"), row))
 
 
 def subw_url(token):
@@ -2875,7 +3033,7 @@ async def api_web_tariffs(request):
             "ton": round(t["rub"] / 430, 3),
         })
     out.sort(key=lambda r: (r["rub"], r["days"]))
-    return web.json_response({"ok": True, "tariffs": out})
+    return web.json_response({"ok": True, "tariffs": out, "crypto": CRYPTO_ENABLED})
 
 
 async def api_web_order(request):
@@ -2885,6 +3043,7 @@ async def api_web_order(request):
         data = {}
     plan = str(data.get("plan") or "")
     method = str(data.get("method") or "card")
+    email = validate_email(data.get("email"))
     if plan not in TARIFFS:
         return web.json_response({"ok": False, "error": "Неизвестный тариф"}, status=400)
     t = TARIFFS[plan]
@@ -2903,13 +3062,18 @@ async def api_web_order(request):
                 d = {}
         if not d.get("redirect"):
             return web.json_response({"ok": False, "error": "Платёжная система не ответила"}, status=502)
-        DB.execute("INSERT INTO web_orders (token, plan, method, tx, amount_rub, created_at) "
-                   "VALUES (?,?,?,?,?,?)", (token, plan, method, tx, rub, int(time.time())))
+        DB.execute("INSERT INTO web_orders (token, plan, method, tx, amount_rub, created_at, email) "
+                   "VALUES (?,?,?,?,?,?,?)",
+                   (token, plan, method, tx, rub, int(time.time()), email))
         DB.commit()
         return web.json_response({"ok": True, "token": token, "redirect": d["redirect"]})
     if method == "crypto":
-        DB.execute("INSERT INTO web_orders (token, plan, method, amount_rub, created_at) "
-                   "VALUES (?,?,?,?,?)", (token, plan, method, rub, int(time.time())))
+        if not CRYPTO_ENABLED:
+            return web.json_response(
+                {"ok": False, "error": "Оплата криптой пока недоступна"}, status=503)
+        DB.execute("INSERT INTO web_orders (token, plan, method, amount_rub, created_at, email) "
+                   "VALUES (?,?,?,?,?,?)",
+                   (token, plan, method, rub, int(time.time()), email))
         DB.commit()
         return web.json_response({
             "ok": True, "token": token,
@@ -3025,6 +3189,7 @@ async def start_api(bot):
     app.router.add_post("/app/api/web/crypto-tx", api_web_crypto_tx)
     app.router.add_get("/app/api/web/status", api_web_status)
     app.router.add_get("/app/api/web/qr", api_web_qr)
+    app.router.add_post("/app/api/web/recover", api_web_recover)
     app.router.add_post("/app/api/notify", api_notify)
     app.router.add_get("/app/api/wallets", api_wallets)
     app.router.add_post("/app/api/topup", api_topup)

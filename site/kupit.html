@@ -73,12 +73,26 @@
       <div class="m" data-m="crypto">💎 Крипта</div>
     </div>
 
+    <input id="email" type="email" inputmode="email" autocomplete="email"
+           placeholder="E-mail — пришлём ключ и поможем восстановить доступ">
+    <p class="small" style="margin:-4px 0 12px">
+      Необязательно, но с почтой вы не потеряете доступ при потере ссылки.
+    </p>
+
     <button class="btn" id="pay">Оплатить</button>
     <p class="small center" style="margin-top:12px">Нажимая «Оплатить», вы принимаете <a href="/terms.html">условия</a>.</p>
 
     <p class="small center" style="margin-top:18px">
-      Уже покупали? <a href="#" id="restore">Восстановить доступ по коду заказа</a>
+      Уже покупали? <a href="#" id="restore">Восстановить доступ по e-mail</a>
     </p>
+
+    <div class="card" id="recover-box" style="display:none">
+      <b>Восстановить доступ</b>
+      <p class="small">Укажите e-mail, который вводили при покупке — пришлём ссылку на заказ с ключом.</p>
+      <input id="rec-email" type="email" inputmode="email" placeholder="ваш@email.ru">
+      <button class="btn ghost" id="rec-send" style="margin-top:10px">Отправить письмо</button>
+      <p class="small" id="rec-hint"></p>
+    </div>
   </div>
 
   <!-- ШАГ 2: ожидание оплаты -->
@@ -137,6 +151,11 @@ async function loadTariffs(){
     const d = await r.json();
     tariffs = d.tariffs || [];
     renderTariffs();
+    // крипта скрывается, пока кошельки не настроены (иначе клиент увидит заглушку)
+    if (!d.crypto){
+      const cm = document.querySelector('.m[data-m="crypto"]');
+      if (cm) cm.style.display = 'none';
+    }
   } catch(e){
     $('tariffs').innerHTML = '<div class="card">Не удалось загрузить тарифы. Обновите страницу.</div>';
   }
@@ -185,10 +204,11 @@ document.querySelectorAll('.m').forEach(el => el.onclick = () => {
 $('pay').onclick = async () => {
   if (!chosen) return;
   $('pay').disabled = true;
+  const email = ($('email').value || '').trim();
   try {
     const r = await fetch('/api/web/order', {
       method: 'POST', headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({ plan: chosen, method })
+      body: JSON.stringify({ plan: chosen, method, email })
     });
     const j = await r.json();
     if (!j.ok){ alert(j.error || 'Не удалось создать заказ'); $('pay').disabled = false; return; }
@@ -271,15 +291,26 @@ function showDone(d){
 
 $('restore').onclick = (e) => {
   e.preventDefault();
-  const t = prompt('Введите код заказа (можно взять из ссылки после оплаты):');
-  if (t && t.trim()){
-    curToken = t.trim();
-    history.replaceState(null, '', '/kupit.html?t=' + curToken);
-    $('step-buy').style.display = 'none';
-    $('step-wait').style.display = 'block';
-    $('wait-text').textContent = 'Проверяем заказ…';
-    startPolling();
+  const box = $('recover-box');
+  box.style.display = box.style.display === 'none' ? 'block' : 'none';
+};
+
+$('rec-send').onclick = async () => {
+  const email = ($('rec-email').value || '').trim();
+  if (!email) return alert('Укажите e-mail');
+  $('rec-send').disabled = true;
+  $('rec-hint').textContent = 'Отправляем…';
+  try {
+    await fetch('/api/web/recover', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ email })
+    });
+    // ответ всегда одинаковый — не раскрываем, есть ли такой клиент
+    $('rec-hint').innerHTML = '<span class="ok">Готово.</span> Если такой e-mail у нас есть — письмо со ссылкой уже отправлено. Проверьте «Спам».';
+  } catch(e) {
+    $('rec-hint').textContent = 'Не удалось отправить. Попробуйте позже.';
   }
+  $('rec-send').disabled = false;
 };
 
 // если в ссылке уже есть заказ — сразу показываем его
