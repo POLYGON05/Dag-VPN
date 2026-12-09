@@ -1,0 +1,15 @@
+[Unit]
+Description=DAG VPN sales bot (i5, next to panel)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/dagbot
+EnvironmentFile=/opt/dagbot/.env
+ExecStart=/opt/dagbot/venv/bin/python /opt/dagbot/bot.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

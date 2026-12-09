@@ -2792,7 +2792,7 @@ async def start_api(bot):
     app.router.add_post("/app/api/crypto-pay", api_crypto_pay)
     runner = web.AppRunner(app)
     await runner.setup()
-    site = web.TCPSite(runner, "127.0.0.1", 8081)
+    site = web.TCPSite(runner, os.environ.get("BOT_HOST", "127.0.0.1"), 8081)
     await site.start()
 
 

@@ -1,0 +1,34 @@
+# Публичный вход DAG VPN (Финляндия).
+# Бот живёт на этой же машине и слушает Tailscale-адрес (BOT_HOST).
+# panel.dagvpn.pro остаётся на Швеции — здесь его нет.
+
+{
+	email admin@dagvpn.pro
+	servers :443 {
+		protocols h1 h2
+	}
+}
+
+http://dagvpn.pro, http://app.dagvpn.pro {
+	redir https://{host}{uri}
+}
+
+dagvpn.pro {
+	header Cache-Control "no-cache"
+	handle /app/api/* {
+		reverse_proxy 100.122.104.87:8081
+	}
+	root * /opt/http80
+	file_server
+}
+
+app.dagvpn.pro {
+	header Cache-Control "no-cache, no-store, must-revalidate"
+
+	handle /api/* {
+		rewrite * /app{path}
+		reverse_proxy 100.122.104.87:8081
+	}
+	root * /opt/http80/app
+	file_server
+}

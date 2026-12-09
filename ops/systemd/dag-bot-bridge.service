@@ -1,0 +1,13 @@
+[Unit]
+Description=DAG bot bridge (Tailscale -> 127.0.0.1:8081)
+# Бот биндится на localhost, поэтому Финляндии нужен мост по Tailscale.
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/socat TCP-LISTEN:8081,bind=100.125.219.11,fork,reuseaddr TCP:127.0.0.1:8081
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
