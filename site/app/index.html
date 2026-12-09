@@ -427,6 +427,7 @@
         </div>
         <div class="devrow"><span>🖥 Устройства по тарифу</span><b id="dev-count">—</b></div>
         <div class="small" id="dev-warn" style="display:none;color:#ffc46b;margin:-2px 0 8px;font-size:12.5px"></div>
+        <div class="small" style="margin:-4px 0 10px"><a href="#" id="btn-dev-reset" style="color:#7fc0ff">Сбросить список устройств</a></div>
         <div class="balance">
           <div class="bal"><b id="bal-money">0 ₽</b><span>👛 баланс</span></div>
           <div class="bal"><b id="bal-ref">0 ₽</b><span>👥 за друзей</span></div>
@@ -979,6 +980,18 @@ function renderStatus(s){
     renderDeeplinks(s.url);
   }
   el("btn-buy").textContent = active ? "Продлить" : "Оформить за 1 минуту";
+
+  const bReset = el("btn-dev-reset");
+  if (bReset) bReset.onclick = async (e) => {
+    e.preventDefault();
+    if (!confirm("Сбросить список устройств? Текущие подключения продолжат работать, новые будут считаться заново.")) return;
+    try {
+      const r = await fetch("/api/devices/reset", {method:"POST", headers:{"X-Tg-Init-Data": tg.initData}});
+      const j = await r.json();
+      toast(j.ok ? "✅ Список устройств сброшен" : (j.error || "Не удалось сбросить"));
+      if (j.ok) load(true);
+    } catch(err){ toast("Ошибка сети"); }
+  };
 }
 
 function deeplinks(url){

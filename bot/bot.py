@@ -587,6 +587,12 @@ async def api_sub(request):
         return web.json_response({"ok": False}, status=404)
     ua = (request.headers.get("User-Agent") or "").lower()
     print("sub fetch:", uid, "| UA:", (request.headers.get("User-Agent") or "")[:120], flush=True)
+    # Сначала проверяем лимит (иначе сам запрос засчитается как новое устройство)
+    allow, d_used, d_limit = sub_gate(f"u{uid}", request)
+    if not allow:
+        print("sub refused (device limit):", uid, d_used, "/", d_limit, flush=True)
+        asyncio.create_task(notify_device_refused(request.app["bot"], f"u{uid}", d_used, d_limit))
+        return device_limit_response(d_used, d_limit)
     note_device_ua(f"u{uid}", request)
     # INCY/INCY Connect: отдаём только VLESS и без routing-профиля —
     # их ядро отклоняло подписку с hysteria2-ссылками («ядро не приняло параметры конфигурации»).
@@ -1747,8 +1753,50 @@ async def region_help(cb: CallbackQuery):
 
 @router.callback_query(F.data == "devices")
 async def devices(cb: CallbackQuery):
-    await cb.message.edit_text(DEVICES_TEXT, parse_mode="HTML", reply_markup=BACK_BTN)
+    username = f"u{cb.from_user.id}"
+    used = devices_used(username)
+    limit = devices_limit_for(username)
+    rows = devices_list(username)
+    lines = []
+    for d in rows[:6]:
+        ua = (d.get("ua") or "").strip()
+        kind = ua.split(" ")[0][:18] if ua else "—"
+        lines.append(f"• <code>{d['ip']}</code> — {kind}")
+    body = "\n".join(lines) if lines else "пока нет данных (обновляется каждые 5 минут)"
+    text = (
+        f"🖥 <b>Устройства</b>\n\n"
+        f"Подключено: <b>{used} из {limit}</b>\n"
+        f"{body}\n\n"
+        f"Устройство считается по IP за последние 15 минут — мобильный оператор может менять IP.\n\n"
+        f"Если подключено больше, чем нужно: отключите лишнее в приложении "
+        f"или сбросьте список кнопкой ниже."
+    )
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🔄 Сбросить список устройств", callback_data="devreset")],
+        [InlineKeyboardButton(text="‹ Назад", callback_data="menu")],
+    ])
+    await cb.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
     await cb.answer()
+
+
+@router.callback_query(F.data == "devreset")
+async def devreset(cb: CallbackQuery):
+    username = f"u{cb.from_user.id}"
+    key = f"reset:{username}"
+    now = int(time.time())
+    last = _DEVICE_REFUSE_NOTICE.get(key, 0)
+    if last and now - last < 3600:
+        await cb.answer("Сбросить можно раз в час", show_alert=True)
+        return
+    _DEVICE_REFUSE_NOTICE[key] = now
+    DB.execute("DELETE FROM user_devices WHERE username=?", (username,))
+    DB.commit()
+    print("devices reset (bot):", username, flush=True)
+    await cb.answer("Список устройств сброшен")
+    try:
+        await devices(cb)
+    except Exception:
+        pass
 
 
 @router.callback_query(F.data == "backup")
@@ -3217,6 +3265,9 @@ async def api_subw(request):
     o = web_order(token)
     if not o or o["status"] != "paid" or not o["mz_user"]:
         return web.json_response({"ok": False}, status=404)
+    allow, d_used, d_limit = sub_gate(o["mz_user"], request)
+    if not allow:
+        return device_limit_response(d_used, d_limit)
     note_device_ua(o["mz_user"], request)
     body = build_sub_for(o["mz_user"], with_hy2=True)
     if not body:
@@ -3430,6 +3481,88 @@ async def api_web_devices(request):
     })
 
 
+DEVICE_RESET_COOLDOWN = 3600   # сброс списка устройств не чаще раза в час
+_DEVICE_REFUSE_NOTICE = {}     # чтобы не спамить клиенту при каждой попытке
+
+
+def sub_gate(username, request):
+    """Проверка лимита при ВЫДАЧЕ подписки.
+
+    Возвращает (allow, used, limit). Уже известному устройству подписка обновляется всегда,
+    новому — только если есть свободное место. Так 4-е устройство не получит конфиг,
+    а существующие продолжат работать (и обновлять подписку).
+    """
+    try:
+        limit = devices_limit_for(username)
+        used = devices_used(username)
+        if used < limit:
+            return True, used, limit
+        ip = device_client_ip(request)
+        if not ip:
+            return True, used, limit
+        known = DB.execute(
+            "SELECT 1 FROM user_devices WHERE username=? AND ip=? AND last_seen>=?",
+            (username, ip, int(time.time()) - DEVICE_WINDOW)).fetchone()
+        return (bool(known), used, limit)
+    except Exception as e:
+        print("sub_gate error:", repr(e), flush=True)
+        return True, 0, 1
+
+
+def device_limit_response(used, limit):
+    """Ответ клиенту, когда лимит исчерпан: клиент покажет ошибку подписки."""
+    msg = (
+        f"DAG VPN: достигнут лимит устройств ({used} из {limit}).\n"
+        f"Отключите лишнее устройство в приложении или сбросьте список устройств в боте.\n"
+        f"Тариф можно повысить — в боте или на сайте dagvpn.pro/kupit.html\n"
+    )
+    return web.Response(text=msg, status=403,
+                        content_type="text/plain", charset="utf-8",
+                        headers={"Cache-Control": "no-store"})
+
+
+async def notify_device_refused(bot, username, used, limit):
+    """Говорим клиенту в Telegram, почему новое устройство не подключилось (не чаще раза в час)."""
+    if not username.startswith("u"):
+        return
+    now = int(time.time())
+    if now - _DEVICE_REFUSE_NOTICE.get(username, 0) < 3600:
+        return
+    _DEVICE_REFUSE_NOTICE[username] = now
+    try:
+        tg_id = int(username[1:])
+        await bot.send_message(
+            tg_id,
+            f"🚫 Новое устройство не подключилось: достигнут лимит по тарифу ({used} из {limit}).\n\n"
+            f"Что сделать:\n"
+            f"• отключите подписку на ненужном устройстве;\n"
+            f"• или сбросьте список устройств в боте (кнопка «Устройства»);\n"
+            f"• или смените тариф — на старших больше устройств.",
+        )
+    except Exception as e:
+        print("device refuse notice error:", repr(e), flush=True)
+
+
+async def api_devices_reset(request):
+    """Сброс списка устройств (нужен, если оператор сменил IP и старые записи мешают)."""
+    uid = validate_init_data(request.headers.get("X-Tg-Init-Data", ""))
+    if not uid:
+        return web.json_response({"ok": False, "error": "unauthorized"}, status=401)
+    username = f"u{uid}"
+    now = int(time.time())
+    row = DB.execute("SELECT last_sent FROM device_notices WHERE username=?", (username,)).fetchone()
+    last = int(row[0] or 0) if row else 0
+    key = f"reset:{username}"
+    last_reset = _DEVICE_REFUSE_NOTICE.get(key, 0)
+    if now - last_reset < 3600 and last_reset:
+        return web.json_response({"ok": False, "error": "Сбросить можно раз в час"}, status=429)
+    _DEVICE_REFUSE_NOTICE[key] = now
+    DB.execute("DELETE FROM user_devices WHERE username=?", (username,))
+    DB.commit()
+    print("devices reset:", username, flush=True)
+    return web.json_response({"ok": True, "limit": devices_limit_for(username)})
+
+
 async def start_api(bot):
     app = web.Application()
     app["bot"] = bot
@@ -3453,6 +3586,7 @@ async def start_api(bot):
     app.router.add_post("/app/api/web/recover", api_web_recover)
     app.router.add_post("/app/api/node-devices", api_node_devices)
     app.router.add_get("/app/api/web/devices", api_web_devices)
+    app.router.add_post("/app/api/devices/reset", api_devices_reset)
     app.router.add_post("/app/api/notify", api_notify)
     app.router.add_get("/app/api/wallets", api_wallets)
     app.router.add_post("/app/api/topup", api_topup)
