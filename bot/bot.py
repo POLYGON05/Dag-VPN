@@ -226,6 +226,23 @@ try:
 except Exception:
     pass
 
+# Защита от накрутки: у одного друга — только одна привязка.
+# Сначала подчищаем возможные дубли (оставляем самую раннюю), затем ставим уникальный индекс.
+try:
+    DB.execute(
+        "DELETE FROM referrals WHERE id NOT IN "
+        "(SELECT MIN(id) FROM referrals GROUP BY referee_tg_id)"
+    )
+    DB.commit()
+except Exception:
+    pass
+try:
+    DB.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_referrals_referee "
+               "ON referrals(referee_tg_id)")
+    DB.commit()
+except Exception:
+    pass
+
 # Клики по реферальным ссылкам (для статистики в «Пригласить друга»)
 DB.execute(
     """CREATE TABLE IF NOT EXISTS ref_clicks (
@@ -599,6 +616,9 @@ def mark_bonus_used(tg_id):
 # Бонус за приглашённого друга: начисляется после его первой оплаты.
 REFERRAL_BONUS_RUB = 50
 REFERRAL_BONUS_DAYS = 5
+# Защита от накрутки: награда пригласившему — только если друг реально заплатил
+# за нормальный тариф (не за «день» 5 ₽ и не за пробный), иначе это арбитраж.
+REFERRAL_MIN_RUB = 90
 
 
 def get_ref_balance(tg_id) -> int:
@@ -702,6 +722,11 @@ def set_payment_status(pid, status, marzban_user=""):
 # ----------------------------- Рефералка («+1 месяц обоим») -----------------------------
 
 def add_referral(referrer_tg_id, referee_tg_id):
+    """Привязка «кто кого пригласил».
+
+    Защита от накрутки: один и тот же друг привязывается максимум один раз
+    и только к одному человеку; себя пригласить нельзя.
+    """
     DB.execute(
         """CREATE TABLE IF NOT EXISTS referrals (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -709,11 +734,20 @@ def add_referral(referrer_tg_id, referee_tg_id):
             status TEXT DEFAULT 'pending', referee_bonus INTEGER DEFAULT 0, created_at INTEGER
         )"""
     )
-    DB.execute(
-        "INSERT INTO referrals (referrer_tg_id, referee_tg_id, created_at) VALUES (?,?,?)",
-        (referrer_tg_id, referee_tg_id, int(time.time())),
-    )
-    DB.commit()
+    if not referrer_tg_id or not referee_tg_id or referrer_tg_id == referee_tg_id:
+        return False
+    if DB.execute("SELECT 1 FROM referrals WHERE referee_tg_id=?",
+                  (referee_tg_id,)).fetchone():
+        return False  # этот друг уже привязан (к этому или другому пригласившему)
+    try:
+        DB.execute(
+            "INSERT INTO referrals (referrer_tg_id, referee_tg_id, created_at) VALUES (?,?,?)",
+            (referrer_tg_id, referee_tg_id, int(time.time())),
+        )
+        DB.commit()
+        return True
+    except Exception:
+        return False
 
 
 def grant_referee_bonus(referee_tg_id):
@@ -755,11 +789,14 @@ def get_pending_referrer(referee_tg_id):
 
 
 def mark_referral_done(referee_tg_id):
-    DB.execute(
+    """Переводит привязку в 'paid'. Возвращает True только если реально был переход
+    из 'pending' → 'paid' (чтобы награда не начислялась повторно)."""
+    cur = DB.execute(
         "UPDATE referrals SET status='paid' WHERE referee_tg_id=? AND status='pending'",
         (referee_tg_id,),
     )
     DB.commit()
+    return (cur.rowcount or 0) > 0
 
 
 async def reward_referrer(referrer_tg_id, bot=None):
@@ -947,14 +984,22 @@ def nav_row():
     ]
 
 
-def main_kb():
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text="🚀 Открыть VPN", web_app=WebAppInfo(url="https://app.dagvpn.pro/?v=3"), style="primary")],
-            [InlineKeyboardButton(text="🎁 14 дней бесплатно", callback_data="freetrial", style="success")],
-            nav_row(),
-        ]
-    )
+def trial_available(tg_id) -> bool:
+    """Показывать ли «14 дней бесплатно»: акция идёт и аккаунт её ещё не использовал."""
+    try:
+        return time.time() <= FREE_TRIAL_UNTIL and not free_trial_used(tg_id)
+    except Exception:
+        return False
+
+
+def main_kb(uid=None):
+    rows = [
+        [InlineKeyboardButton(text="🚀 Открыть VPN", web_app=WebAppInfo(url="https://app.dagvpn.pro/?v=3"), style="primary")],
+    ]
+    if uid and trial_available(uid):
+        rows.append([InlineKeyboardButton(text="🎁 14 дней бесплатно", callback_data="freetrial", style="success")])
+    rows.append(nav_row())
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def reply_kb():
@@ -1045,7 +1090,7 @@ APPS_KB = InlineKeyboardMarkup(inline_keyboard=[
 CFG_FILE = None
 
 
-def tariffs_kb():
+def tariffs_kb(uid=None):
     rows = []
     for tier, cfg in TIERS.items():
         m1 = cfg["prices"]["1"]
@@ -1058,9 +1103,10 @@ def tariffs_kb():
                 callback_data=f"tier:{tier}",
             )
         ])
-    rows.append([
-        InlineKeyboardButton(text="🎁 14 дней бесплатно", callback_data="freetrial", style="success")
-    ])
+    if uid and trial_available(uid):
+        rows.append([
+            InlineKeyboardButton(text="🎁 14 дней бесплатно", callback_data="freetrial", style="success")
+        ])
     rows.append([
         InlineKeyboardButton(text="⚡ Пробный · 7 дней — 49 ₽", callback_data="tariff:trial")
     ])
@@ -1071,7 +1117,7 @@ def tariffs_kb():
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def tier_kb(tier):
+def tier_kb(tier, uid=None):
     cfg = TIERS[tier]
     base = cfg["prices"]["1"]
     rows = []
@@ -1087,7 +1133,8 @@ def tier_kb(tier):
                 callback_data=f"tariff:{tier}_{pz}",
             )
         ])
-    rows.append([InlineKeyboardButton(text="🎁 14 дней бесплатно", callback_data="freetrial", style="success")])
+    if uid and trial_available(uid):
+        rows.append([InlineKeyboardButton(text="🎁 14 дней бесплатно", callback_data="freetrial", style="success")])
     rows.append([InlineKeyboardButton(text="← К тарифам", callback_data="tariffs")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -1121,15 +1168,17 @@ async def start(msg: Message, command: CommandObject):
     args = (command.args or "").strip()
     if args and not args.startswith("ref"):
         track_event(msg.from_user.id, "start_param", args)
+    is_new = ensure_user(msg.from_user.id)
     if args.startswith("ref"):
         try:
             referrer = int(args[3:])
         except ValueError:
             referrer = None
-        if referrer and referrer != msg.from_user.id:
-            add_referral(referrer, msg.from_user.id)  # награда — после первой оплаты
-            add_ref_click(referrer)
-    is_new = ensure_user(msg.from_user.id)
+        # Защита от накрутки: привязываем только НОВОГО пользователя,
+        # только один раз и не самого себя.
+        if referrer and referrer != msg.from_user.id and is_new:
+            if add_referral(referrer, msg.from_user.id):  # награда — после первой оплаты
+                add_ref_click(referrer)
     if not await channel_joined(msg.bot, msg.from_user.id):
         await msg.answer(
             "📣 <b>Пожалуйста, подпишитесь на канал, чтобы продолжить:</b>\n"
@@ -1142,7 +1191,7 @@ async def start(msg: Message, command: CommandObject):
         )
         return
     name = (msg.from_user.first_name or "друг").strip()
-    await msg.answer(welcome_text(msg.from_user.id, name), parse_mode="HTML", reply_markup=main_kb())
+    await msg.answer(welcome_text(msg.from_user.id, name), parse_mode="HTML", reply_markup=main_kb(msg.from_user.id))
     await msg.answer("Меню всегда под рукой 👇", reply_markup=reply_kb())
     # Deep-link из сайта/мини-аппа:
     # start=plus|pro|ultima|family → выбор периода; start=<plan_key> (plus_1 и т.п.) → сразу оплата
@@ -1163,7 +1212,7 @@ async def start(msg: Message, command: CommandObject):
         await msg.answer(
             f"<b>{TIERS[args]['name']}</b> — выберите период:",
             parse_mode="HTML",
-            reply_markup=tier_kb(args),
+            reply_markup=tier_kb(args, msg.from_user.id),
         )
     elif args in TARIFFS:
         await msg.answer(
@@ -1187,7 +1236,7 @@ async def checkchannel(cb: CallbackQuery):
         return
     is_new = ensure_user(cb.from_user.id)
     name = (cb.from_user.first_name or "друг").strip()
-    await cb.message.answer(welcome_text(cb.from_user.id, name), parse_mode="HTML", reply_markup=main_kb())
+    await cb.message.answer(welcome_text(cb.from_user.id, name), parse_mode="HTML", reply_markup=main_kb(cb.from_user.id))
     try:
         await cb.message.delete()
     except Exception:
@@ -1258,13 +1307,15 @@ def keys_payload(tg_id):
     """Текст и клавиатура экрана «Мои ключи»."""
     u = mb_get_user(f"u{tg_id}")
     if not u:
-        kb = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🎁 14 дней бесплатно", callback_data="freetrial", style="success")],
-            [InlineKeyboardButton(text="💰 Тарифы", callback_data="tariffs")],
-        ])
+        rows = []
+        if trial_available(tg_id):
+            rows.append([InlineKeyboardButton(text="🎁 14 дней бесплатно", callback_data="freetrial", style="success")])
+        rows.append([InlineKeyboardButton(text="💰 Тарифы", callback_data="tariffs")])
+        kb = InlineKeyboardMarkup(inline_keyboard=rows)
+        hint = ("Возьмите 14 дней бесплатно или выберите тариф." if trial_available(tg_id)
+                else "Выберите тариф, чтобы подключиться.")
         return (
-            "🔑 <b>Мои ключи</b>\n\nАктивной подписки пока нет.\n"
-            "Возьмите сутки бесплатно или выберите тариф.",
+            "🔑 <b>Мои ключи</b>\n\nАктивной подписки пока нет.\n" + hint,
             kb,
         )
     sub = sub_url(tg_id)
@@ -1333,12 +1384,16 @@ def welcome_text(tg_id, name="друг"):
         lines.append("Подключение: «🔑 Мои ключи» → скопируйте ссылку → вставьте в приложение "
                      "(INCY, OneXray или Happ).")
     else:
-        lines.append(f"🎁 <b>Первые 14 дней — бесплатно</b> ({FREE_TRIAL_OFFER}):")
-        lines.append("— 200 ГБ трафика на две недели;")
-        lines.append("— полный доступ ко всем трём серверам;")
-        lines.append("— без ограничения скорости.")
-        lines.append("")
-        lines.append("Нажмите «🎁 14 дней бесплатно» внизу — и подключитесь за минуту.")
+        if trial_available(tg_id):
+            lines.append(f"🎁 <b>Первые 14 дней — бесплатно</b> ({FREE_TRIAL_OFFER}):")
+            lines.append("— 200 ГБ трафика на две недели;")
+            lines.append("— полный доступ ко всем трём серверам;")
+            lines.append("— без ограничения скорости.")
+            lines.append("")
+            lines.append("Нажмите «🎁 14 дней бесплатно» внизу — и подключитесь за минуту.")
+        else:
+            lines.append("🎁 Пробный период уже использован — выберите тариф, чтобы продолжить.")
+            lines.append("Оплата по дням — от 5 ₽, без обязательств.")
     lines.append("")
     lines.append("🛟 Поддержка — кнопка «Помощь» в меню, отвечаем 1–2 часа.")
     return "\n".join(lines)
@@ -1348,7 +1403,7 @@ def welcome_text(tg_id, name="друг"):
 
 @router.message(F.text == "👤 Личный кабинет")
 async def rk_cabinet(msg: Message):
-    await msg.answer(sub_header(msg.from_user.id), parse_mode="HTML", reply_markup=main_kb())
+    await msg.answer(sub_header(msg.from_user.id), parse_mode="HTML", reply_markup=main_kb(msg.from_user.id))
 
 
 @router.message(F.text == "🎁 14 дней бесплатно")
@@ -1361,7 +1416,7 @@ async def rk_buy(msg: Message):
     await msg.answer(
         "💰 <b>Тарифы</b>\n\nЧем длиннее план — тем дешевле месяц. Выберите уровень:",
         parse_mode="HTML",
-        reply_markup=tariffs_kb(),
+        reply_markup=tariffs_kb(msg.from_user.id),
     )
 
 
@@ -1481,11 +1536,11 @@ BACKUP_TEXT = (
 async def back_to_menu(cb: CallbackQuery):
     try:
         await cb.message.edit_text(
-            sub_header(cb.from_user.id), parse_mode="HTML", reply_markup=main_kb()
+            sub_header(cb.from_user.id), parse_mode="HTML", reply_markup=main_kb(cb.from_user.id)
         )
     except Exception:
         await cb.message.answer(
-            sub_header(cb.from_user.id), parse_mode="HTML", reply_markup=main_kb()
+            sub_header(cb.from_user.id), parse_mode="HTML", reply_markup=main_kb(cb.from_user.id)
         )
     await cb.answer()
 
@@ -1500,7 +1555,7 @@ async def show_profile(cb: CallbackQuery):
 
 @router.callback_query(F.data == "tariffs")
 async def show_tariffs(cb: CallbackQuery):
-    kb = InlineKeyboardMarkup(inline_keyboard=tariffs_kb().inline_keyboard + [nav_row()])
+    kb = InlineKeyboardMarkup(inline_keyboard=tariffs_kb(cb.from_user.id).inline_keyboard + [nav_row()])
     await cb.message.edit_text(
         "💰 <b>Тарифы</b>\n\n"
         "Выберите уровень — внутри 3 периода (1/3/12 месяцев). "
@@ -1597,7 +1652,7 @@ async def show_tier(cb: CallbackQuery):
         f"🛡 Kill Switch и исключения — в настройках клиента\n\n"
         f"Выберите период:",
         parse_mode="HTML",
-        reply_markup=tier_kb(tier),
+        reply_markup=tier_kb(tier, cb.from_user.id),
     )
     await cb.answer()
 
@@ -1867,11 +1922,13 @@ async def do_activate(tg_id, tariff_key, t, bot):
                 bonus_line = f"\n🎁 Вам +{REFERRAL_BONUS_DAYS} дней за приглашение — уже добавлены.\n"
         except Exception:
             pass
-        mark_referral_done(tg_id)
-        try:
-            await reward_referrer(referrer, bot)
-        except Exception:
-            pass  # награда не критична — платёж уже обработан
+        was_pending = mark_referral_done(tg_id)
+        # Награду пригласившему даём один раз и только за нормальный тариф
+        if was_pending and int(t.get("rub") or 0) >= REFERRAL_MIN_RUB:
+            try:
+                await reward_referrer(referrer, bot)
+            except Exception:
+                pass  # награда не критична — платёж уже обработан
     try:
         await bot.send_message(
             tg_id,
@@ -2052,11 +2109,12 @@ async def stars_paid(msg: Message):
     except Exception:
         pass
     if referrer:
-        mark_referral_done(msg.from_user.id)
-        try:
-            await reward_referrer(referrer, msg.bot)
-        except Exception:
-            pass  # награда не критична — платёж уже обработан
+        was_pending = mark_referral_done(msg.from_user.id)
+        if was_pending and int(t.get("rub") or 0) >= REFERRAL_MIN_RUB:
+            try:
+                await reward_referrer(referrer, msg.bot)
+            except Exception:
+                pass  # награда не критична — платёж уже обработан
     await msg.answer(
         f"⭐ Спасибо! Ваш VPN активен.\n\n"
         f"🔗 Ссылка-подписка (одна для всех устройств, никому не передавайте):\n"
@@ -2080,7 +2138,7 @@ async def openvpn(cb: CallbackQuery):
     if not info:
         await cb.message.edit_text(
             "👤 У вас пока нет подписки.\n\nВыберите тариф — подключение займёт минуту.",
-            reply_markup=tariffs_kb(),
+            reply_markup=tariffs_kb(msg.from_user.id),
         )
         await cb.answer()
         return
@@ -2108,7 +2166,7 @@ async def mysub(cb: CallbackQuery):
         info = None
     if not info:
         await cb.message.edit_text(
-            "У вас пока нет активной подписки.", reply_markup=main_kb()
+            "У вас пока нет активной подписки.", reply_markup=main_kb(msg.from_user.id)
         )
         await cb.answer()
         return
@@ -2121,7 +2179,7 @@ async def mysub(cb: CallbackQuery):
         f"📊 Подписка: {status}\nДней осталось: {days}\n"
         f"Трафик: {used:.0f} / {limit:.0f} ГБ (в этом месяце)\n\n"
         f"Продлить: выберите тариф в меню.",
-        reply_markup=main_kb(),
+        reply_markup=main_kb(msg.from_user.id),
     )
     await cb.answer()
 
@@ -2230,7 +2288,8 @@ async def api_me(request):
     except Exception:
         pass
     if not info:
-        return web.json_response({"ok": True, "sub": None, "balance": bal})
+        return web.json_response({"ok": True, "sub": None, "balance": bal,
+                                  "trial_available": trial_available(uid)})
     expire = int(info.get("expire") or 0)
     days = max(0, (expire - int(time.time())) // 86400) if expire else 0
     limit_gb = round(int(info.get("data_limit") or 0) / 1024**3)
@@ -2242,6 +2301,7 @@ async def api_me(request):
     return web.json_response({
         "ok": True,
         "balance": bal,
+        "trial_available": trial_available(uid),
         "sub": {
             "status": info.get("status"),
             "days": days,

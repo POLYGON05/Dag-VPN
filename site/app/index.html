@@ -322,8 +322,8 @@
     <div class="scr on" id="scr-hero">
       <div class="hero">
         <div class="mark"><b></b></div>
-        <h1>Подключите <em>DAG VPN</em> бесплатно!</h1>
-        <div class="sub">Дарим <b>100 ₽</b> на баланс — это <b>20 дней</b> доступа по 5 ₽/день</div>
+        <h1 id="hero-h1">Подключите <em>DAG VPN</em> — 14 дней бесплатно</h1>
+        <div class="sub" id="hero-sub">200 ГБ, все серверы, без ограничения скорости. Только для новых пользователей</div>
       </div>
       <div style="margin:24px 0 2px">
         <div class="feat"><span class="ic">🛡</span>Сервер в Швеции, логи не ведём</div>
@@ -472,9 +472,8 @@
       </div>
       <div id="tarifs"></div>
       <button class="btn ghost" id="btn-trial2" style="margin-top:4px">🎁 14 дней бесплатно</button>
-      <p class="small center" style="margin-top:6px">Акция «14 дней бесплатно» — до 19 декабря</p>
-      <p class="small center" style="margin-top:8px" id="pay-hint" hidden>После оплаты вернитесь сюда и нажмите «Проверить» — подписка включится сама.</p>
-      <button class="btn blue" id="btn-check">Проверить</button>
+      <p class="small center" style="margin-top:6px" id="trial-cap">Акция «14 дней бесплатно» — до 19 декабря</p>
+      <p class="small center" style="margin-top:8px">После оплаты вернитесь сюда — подписка включится автоматически, экран обновится сам.</p>
     </div>
 
     <div class="page" id="page-apps">
@@ -811,7 +810,6 @@ function renderTarifs(){
        <button class="buy">Купить</button></div>`;
     d.querySelector(".buy").onclick = () => {
       track("click_buy", key + "_" + curPeriod);
-      el("pay-hint").hidden = false;
       buyInline(key + "_" + curPeriod);
     };
     box.appendChild(d);
@@ -1075,8 +1073,21 @@ async function loadServers(){
   } catch(e){}
 }
 
-function showNotTg(){
-  const n = el("notg");
+/* Показываем «14 дней бесплатно» только тем, кто ещё не пользовался */
+function applyTrialVisibility(avail){
+  const show = !!avail;
+  ["btn-trial", "btn-trial2", "trial-cap"].forEach(id => {
+    const n = el(id);
+    if (n) n.style.display = show ? "" : "none";
+  });
+  if (!show){
+    const h1 = el("hero-h1"), sub = el("hero-sub");
+    if (h1) h1.innerHTML = "Подключите <em>DAG VPN</em>";
+    if (sub) sub.textContent = "Выберите тариф — от 5 ₽ в день, без обязательств";
+  }
+}
+
+function showNotTg(){  const n = el("notg");
   if (!n) return;
   n.style.display = "flex";
   document.body.style.overflow = "hidden";
@@ -1101,6 +1112,7 @@ async function load(silent){
     if (d.ok){
       cacheSet({balance: d.balance, sub: d.sub});
       setBalance(d.balance);
+      applyTrialVisibility(d.trial_available);
       applySub(d.sub);
       track("open");
       const u = tg.initDataUnsafe && tg.initDataUnsafe.user;
@@ -1337,13 +1349,12 @@ el("seg").addEventListener("click", (e) => {
 el("nav").addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (b) { haptic(); showTab(b.dataset.tab); }
 });
-el("btn-buy").onclick = () => { track("click_buy", "renew"); showTab("page-tarifs"); el("pay-hint").hidden = false; };
+el("btn-buy").onclick = () => { track("click_buy", "renew"); showTab("page-tarifs"); };
 el("hdr-bal").onclick = () => { haptic(); showTopupSheet(); };
 el("pay-card").onclick = payCard;
 el("btn-trial").onclick = startTrial;
 el("btn-trial2").onclick = startTrial;
 el("btn-topup").onclick = () => showTopupSheet();
-el("btn-check").onclick = () => load(false);
 el("btn-copy").onclick = () => { const t = el("sublink").textContent; if (t) copyText(t); else toast("Ссылка появится после оплаты"); };
 el("btn-copy2").onclick = () => { const t = el("sublink").textContent; if (t) copyText(t); else toast("Ссылка появится после оплаты"); };
 el("s-support").onclick = () => openBot("");
