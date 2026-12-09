@@ -45,3 +45,28 @@ systemctl enable --now dag-monitor.timer dag-digest.timer
 - Уведомления идут в бот через `/app/api/notify` с заголовком `X-Watchdog-Token`.
 - Токен в репозиторий не кладём — задавайте через `Environment=` в юните.
 - `dag-panel-bridge` нужен, потому что Marzban без SSL намеренно биндится на `127.0.0.1`.
+
+## Бэкапы и логи
+
+| Файл | Назначение |
+|---|---|
+| dag-marzban-backup.py | Консистентный снапшот БД (sqlite3 .backup), копия xray_config.json и .env. Хранение 14 дней в /var/backups/dag-marzban. |
+| systemd/logrotate.d-dag | Ротация логов xray/узла/сторожа: daily, 7 копий, gzip, copytruncate. |
+
+Установка бэкапа на i5:
+
+`ash
+install -m 755 ops/dag-marzban-backup.py /usr/local/bin/dag-marzban-backup.py
+install -m 644 ops/systemd/dag-backup.service /etc/systemd/system/
+install -m 644 ops/systemd/dag-backup.timer   /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now dag-backup.timer
+`
+
+Тест: python3 /usr/local/bin/dag-marzban-backup.py → файлы в /var/backups/dag-marzban.
+
+Логи (на всех серверах):
+
+`ash
+install -m 644 ops/systemd/logrotate.d-dag /etc/logrotate.d/dag
+logrotate -d /etc/logrotate.d/dag   # проверка
+`

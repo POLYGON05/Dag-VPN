@@ -1,0 +1,10 @@
+/var/lib/marzban/logs/*.log /var/lib/marzban-node/logs/*.log /var/log/dag-monitor.log {
+    su root root
+    daily
+    rotate 7
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+}
