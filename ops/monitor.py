@@ -27,6 +27,7 @@ DOMAINS = {
 }
 EXITS = {"sweden": None, "finland": "45.15.152.206"}
 NODE_ERROR_MIN = 10
+EXIT_FAIL_RESTART = 2
 CHECK_URL = "https://www.google.com/"
 
 
@@ -159,6 +160,12 @@ def check_nodes():
 
 
 def check_exits():
+    """Проверка «клиент реально может выйти в интернет» через каждый выход.
+
+    Это главный признак живой ноды: если выход не работает FAIL_RESTART раз
+    подряд — перезапускаем ядро узла (health-check панели этого больше не делает).
+    """
+    state = load_state()
     for name, host in EXITS.items():
         if host:
             code, _ = ssh(host, f"curl -s -o /dev/null -w '%{{http_code}}' -m 12 {CHECK_URL}")
@@ -168,8 +175,26 @@ def check_exits():
                 capture_output=True, text=True).stdout.strip()
         ok = code in ("200", "301", "302", "307", "308")
         log(f"exit {name}: {code}")
-        if not ok:
-            notify(f"⚠️ Выход «{name}» не открывает интернет ({CHECK_URL} → {code or 'timeout'})")
+        key = f"exit_fail_{name}"
+        if ok:
+            if state.pop(key, None):
+                notify(f"✅ Выход «{name}» снова работает")
+            continue
+
+        fails = state.get(key, 0) + 1
+        state[key] = fails
+        notify(f"⚠️ Выход «{name}» не открывает интернет ({CHECK_URL} → {code or 'timeout'}), "
+               f"попытка {fails}/{EXIT_FAIL_RESTART}")
+        if fails >= EXIT_FAIL_RESTART:
+            log(f"exit {name}: рестарт ядра узла после {fails} сбоев")
+            if host:
+                ssh(host, "docker restart marzban-node")
+            else:
+                subprocess.run(["docker", "restart", "marzban-node"],
+                               capture_output=True, timeout=180)
+            state[key] = 0
+            notify(f"🔄 Сторож: перезапустил ядро узла «{name}»")
+    save_state(state)
 
 
 def check_dns():
