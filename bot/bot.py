@@ -2383,11 +2383,20 @@ async def api_platega_pay(request):
     except Exception:
         body = {}
     plan = str(body.get("plan") or "")
-    t = TARIFFS.get(plan)
-    if not t:
-        return web.json_response({"ok": False, "error": "Неизвестный тариф"}, status=400)
-    price, _b, _base = price_with_bonus(plan, uid, "rub")
-    tx, r = platega_create(price, uid, plan, f"DAG VPN — {t['title']}")
+    if plan == "topup":
+        try:
+            rub = int(body.get("rub") or 0)
+        except Exception:
+            rub = 0
+        if rub not in (100, 300, 500, 1000):
+            return web.json_response({"ok": False, "error": "Недопустимая сумма"}, status=400)
+        tx, r = platega_create(rub, uid, f"topup:{rub}", f"DAG VPN — пополнение баланса {rub} ₽")
+    else:
+        t = TARIFFS.get(plan)
+        if not t:
+            return web.json_response({"ok": False, "error": "Неизвестный тариф"}, status=400)
+        price, _b, _base = price_with_bonus(plan, uid, "rub")
+        tx, r = platega_create(price, uid, plan, f"DAG VPN — {t['title']}")
     d = {}
     if r is not None:
         try:
@@ -2417,6 +2426,19 @@ async def api_platega_check(request):
         return web.json_response(
             {"ok": False, "error": "Платёж ещё не виден системе, подождите 1–2 минуты"}, status=425)
     tariff = row[1]
+    # Пополнение баланса картой: тариф хранится как "topup:<сумма>"
+    if str(tariff).startswith("topup"):
+        try:
+            rub = int(str(tariff).split(":", 1)[1])
+        except Exception:
+            rub = 0
+        if rub <= 0:
+            return web.json_response({"ok": False, "error": "Сумма не найдена"}, status=400)
+        if not DB.execute("SELECT 1 FROM payments WHERE txid=?", (tx,)).fetchone():
+            add_balance(uid, rub)
+            add_payment(uid, "-", "topup", "platega", f"{rub} RUB", tx)
+            track_event(uid, "topup", "platega")
+        return web.json_response({"ok": True, "topup": rub})
     t = TARIFFS.get(tariff)
     if not t:
         return web.json_response({"ok": False, "error": "Тариф не найден"}, status=400)

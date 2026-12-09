@@ -634,6 +634,7 @@
       </div>
       <button class="sheet-it" id="tpay-usdt"><span class="pm-ic">💵</span><div><b>USDT (TRC20)</b><span class="pm-sub">комиссия сети Tron — на вашей стороне</span></div></button>
       <button class="sheet-it" id="tpay-ton"><span class="pm-ic">💎</span><div><b>TON</b><span class="pm-sub">быстро и дёшево</span></div></button>
+      <button class="sheet-it" id="tpay-card"><span class="pm-ic">💳</span><div><b>Карта / СБП</b><span class="pm-sub">ссылка на оплату — СБП или карта МИР</span></div></button>
     </div>
     <div id="topup-step2" style="display:none">
       <button class="back" data-back="topup-step1" style="display:flex">‹ Назад</button>
@@ -867,7 +868,7 @@ async function checkPay(){
     if (j && j.ok){
       pendingTx = "";
       el("paycheck").style.display = "none";
-      toast("✅ Оплата получена — подписка активирована");
+      toast(j.topup ? ("✅ Баланс пополнен на " + j.topup + " ₽") : "✅ Оплата получена — подписка активирована");
       setTimeout(() => load(true), 900);
     } else {
       toast((j && j.error) || "Платёж ещё не виден");
@@ -1259,6 +1260,32 @@ async function topupMethod(method){
 }
 el("tpay-usdt").onclick = () => topupMethod("usdt");
 el("tpay-ton").onclick = () => topupMethod("ton");
+
+/* Пополнение баланса картой / СБП (Platega) */
+async function topupByCard(){
+  if (!tg || !tg.initData){ toast("Доступно только в Telegram"); return; }
+  hideTopupSheet();
+  haptic();
+  track("click_topup", "card_" + topupAmount);
+  try {
+    const r = await fetch("/api/platega-pay", {
+      method: "POST",
+      headers: {"Content-Type": "application/json", "X-Tg-Init-Data": tg.initData},
+      body: JSON.stringify({plan: "topup", rub: topupAmount})
+    });
+    const j = await r.json();
+    if (j && j.ok && j.redirect){
+      pendingTx = j.tx;
+      el("paycheck").style.display = "flex";
+      toast("Открываю страницу оплаты…");
+      if (tg.openLink) tg.openLink(j.redirect); else window.open(j.redirect, "_blank");
+    } else {
+      toast((j && j.error) || "Платёжная система не ответила");
+    }
+  } catch(_){ toast("Ошибка сети"); }
+}
+
+el("tpay-card").onclick = () => topupByCard();
 el("t-copyaddr").onclick = () => copyText(el("t-addr").textContent, "Адрес скопирован");
 document.querySelector("#topupsheet [data-back]").onclick = () => { el("topup-step2").style.display = "none"; el("topup-step1").style.display = "block"; };
 el("t-submit").onclick = async () => {
