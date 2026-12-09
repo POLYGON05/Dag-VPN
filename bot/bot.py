@@ -319,16 +319,20 @@ def _platega_client():
     return httpx.Client(timeout=12, transport=httpx.HTTPTransport(local_address="0.0.0.0"))
 
 
-def platega_create(amount_rub, tg_id, tariff, description, method=2):
-    """Создаёт платёж (2=СБП/QR, 10=карта МИР, 12=международные). Возвращает (txid, response)."""
+def platega_create(amount_rub, tg_id, tariff, description, method=2, return_url=None):
+    """Создаёт платёж (2=СБП/QR, 10=карта МИР, 12=международные).
+
+    return_url — куда вернуть браузер после оплаты (для веб-кассы; по умолчанию бот).
+    """
     tx = str(uuid.uuid4())
+    back = return_url or "https://t.me/dagvpnpro_bot"
     body = {
         "paymentMethod": method,
         "id": tx,
         "paymentDetails": {"amount": int(amount_rub), "currency": "RUB"},
         "description": description,
-        "return": "https://t.me/dagvpnpro_bot",
-        "failedUrl": "https://t.me/dagvpnpro_bot",
+        "return": back,
+        "failedUrl": back,
         "payload": f"{tg_id}:{tariff}",
     }
     last_err = None
@@ -441,7 +445,12 @@ def _clean_vless_link(l: str) -> str:
 
 
 def build_sub(uid: int, with_hy2: bool = True):
-    info = mb_get_user(f"u{uid}")
+    return build_sub_for(f"u{uid}", with_hy2)
+
+
+def build_sub_for(username: str, with_hy2: bool = True):
+    """Подписка для произвольного пользователя Marzban (телеграм или веб)."""
+    info = mb_get_user(username)
     if not info:
         return None
     links = [_clean_vless_link(l) for l in (info.get("links") or []) if l.startswith("vless://")]
@@ -2081,6 +2090,18 @@ async def admin_decision(cb: CallbackQuery):
     tg_id, tariff, method = row[1], row[3], row[4]
     t = TARIFFS.get(tariff)
 
+    # Покупка с сайта (без Telegram): username = "web:<token>"
+    uname_row = str(row[2] or "")
+    if action == "approve" and uname_row.startswith("web:"):
+        token = uname_row.split(":", 1)[1]
+        ok = activate_web_order(token)
+        set_payment_status(pid, "paid" if ok else "rejected")
+        await cb.message.edit_text(
+            cb.message.text + ("\n\n✅ Подтверждено" if ok
+                               else "\n\n⚠️ Не удалось активировать (смотри лог)"))
+        await cb.answer()
+        return
+
     if action == "approve" and tariff == "topup":
         rub = int(float(str(row[5]).split()[0]))
         add_balance(tg_id, rub)
@@ -2426,6 +2447,12 @@ async def api_platega_callback(request):
     if not row:
         return web.json_response({"ok": True})
     tg_id, tariff = int(row[0]), row[1]
+    # Покупка на сайте: активируем веб-заказ
+    if str(tariff).startswith("web:"):
+        token = str(tariff).split(":", 1)[1]
+        if not activate_web_order(token):
+            return web.json_response({"ok": False}, status=500)
+        return web.json_response({"ok": True})
     # Пополнение баланса картой: тариф хранится как "topup:<сумма>"
     if str(tariff).startswith("topup"):
         try:
@@ -2507,6 +2534,11 @@ async def api_platega_check(request):
         return web.json_response(
             {"ok": False, "error": "Платёж ещё не виден системе, подождите 1–2 минуты"}, status=425)
     tariff = row[1]
+    if str(tariff).startswith("web:"):
+        token = str(tariff).split(":", 1)[1]
+        if not activate_web_order(token):
+            return web.json_response({"ok": False, "error": "Не удалось активировать"}, status=500)
+        return web.json_response({"ok": True, "status": "paid", "sub_url": subw_url(token)})
     # Пополнение баланса картой: тариф хранится как "topup:<сумма>"
     if str(tariff).startswith("topup"):
         try:
@@ -2770,6 +2802,209 @@ async def api_crypto_pay(request):
     return web.json_response({"ok": True, "pid": pid})
 
 
+# ==================== ВЕБ-КАССА (покупка с сайта, без Telegram) ====================
+
+DB.execute(
+    """CREATE TABLE IF NOT EXISTS web_orders (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        token TEXT UNIQUE,
+        plan TEXT,
+        method TEXT,
+        tx TEXT,
+        status TEXT DEFAULT 'pending',
+        mz_user TEXT,
+        amount_rub INTEGER,
+        created_at INTEGER,
+        paid_at INTEGER
+    )"""
+)
+DB.commit()
+try:
+    DB.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_web_orders_tx ON web_orders(tx) "
+               "WHERE tx IS NOT NULL AND tx != ''")
+    DB.commit()
+except Exception:
+    pass
+
+
+def web_new_token():
+    return base64.urlsafe_b64encode(os.urandom(16)).decode().rstrip("=")
+
+
+def web_order(token):
+    row = DB.execute(
+        "SELECT token, plan, method, tx, status, mz_user, amount_rub FROM web_orders WHERE token=?",
+        (token,),
+    ).fetchone()
+    if not row:
+        return None
+    return dict(zip(("token", "plan", "method", "tx", "status", "mz_user", "amount_rub"), row))
+
+
+def subw_url(token):
+    return f"https://app.dagvpn.pro/api/subw/{token}"
+
+
+def activate_web_order(token):
+    """Оплата подтверждена → создаём пользователя в Marzban строго один раз."""
+    o = web_order(token)
+    if not o or o["status"] == "paid":
+        return False
+    t = TARIFFS.get(o["plan"])
+    if not t:
+        return False
+    username = o["mz_user"] or ("w" + token[:14])
+    try:
+        mb_create_user(username, t["days"], t.get("gb"))
+    except Exception as e:
+        print("web activate error:", repr(e), flush=True)
+        return False
+    DB.execute("UPDATE web_orders SET status='paid', mz_user=?, paid_at=? WHERE token=?",
+               (username, int(time.time()), token))
+    DB.commit()
+    return True
+
+
+async def api_web_tariffs(request):
+    out = []
+    for key, t in TARIFFS.items():
+        out.append({
+            "key": key, "title": t["title"], "days": t["days"], "gb": t.get("gb"),
+            "rub": t["rub"],
+            "usdt": round(t["rub"] / 90, 2),
+            "ton": round(t["rub"] / 430, 3),
+        })
+    out.sort(key=lambda r: (r["rub"], r["days"]))
+    return web.json_response({"ok": True, "tariffs": out})
+
+
+async def api_web_order(request):
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    plan = str(data.get("plan") or "")
+    method = str(data.get("method") or "card")
+    if plan not in TARIFFS:
+        return web.json_response({"ok": False, "error": "Неизвестный тариф"}, status=400)
+    t = TARIFFS[plan]
+    token = web_new_token()
+    rub = int(t["rub"])
+    if method == "card":
+        if not PLATEGA_MERCHANT or not PLATEGA_SECRET:
+            return web.json_response({"ok": False, "error": "Оплата картой временно недоступна"}, status=503)
+        tx, r = platega_create(rub, 0, f"web:{token}", f"DAG VPN — {t['title']}",
+                               return_url=f"https://dagvpn.pro/kupit.html?t={token}")
+        d = {}
+        if r is not None:
+            try:
+                d = r.json()
+            except Exception:
+                d = {}
+        if not d.get("redirect"):
+            return web.json_response({"ok": False, "error": "Платёжная система не ответила"}, status=502)
+        DB.execute("INSERT INTO web_orders (token, plan, method, tx, amount_rub, created_at) "
+                   "VALUES (?,?,?,?,?,?)", (token, plan, method, tx, rub, int(time.time())))
+        DB.commit()
+        return web.json_response({"ok": True, "token": token, "redirect": d["redirect"]})
+    if method == "crypto":
+        DB.execute("INSERT INTO web_orders (token, plan, method, amount_rub, created_at) "
+                   "VALUES (?,?,?,?,?)", (token, plan, method, rub, int(time.time())))
+        DB.commit()
+        return web.json_response({
+            "ok": True, "token": token,
+            "usdt": {"address": USDT_ADDRESS, "amount": round(rub / 90, 2)},
+            "ton": {"address": TON_ADDRESS, "amount": round(rub / 430, 3)},
+        })
+    return web.json_response({"ok": False, "error": "Неизвестный способ оплаты"}, status=400)
+
+
+async def api_web_crypto_tx(request):
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    token = str(data.get("token") or "")
+    method = str(data.get("method") or "")
+    txid = str(data.get("txid") or "").strip()[:200]
+    o = web_order(token)
+    if not o:
+        return web.json_response({"ok": False, "error": "Заказ не найден"}, status=404)
+    if o["status"] == "paid":
+        return web.json_response({"ok": True, "status": "paid", "sub_url": subw_url(token)})
+    if method not in ("usdt", "ton"):
+        return web.json_response({"ok": False, "error": "Выберите способ оплаты"}, status=400)
+    if not txid:
+        return web.json_response({"ok": False, "error": "Вставьте хеш транзакции"}, status=400)
+    t = TARIFFS.get(o["plan"]) or {}
+    price = round(o["amount_rub"] / 90, 2) if method == "usdt" else round(o["amount_rub"] / 430, 3)
+    pid = add_payment(0, f"web:{token}", o["plan"], method, f"{price} {method.upper()}", txid)
+    bot = request.app["bot"]
+    admin_kb = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="✅ Подтвердить", callback_data=f"approve:{pid}"),
+        InlineKeyboardButton(text="❌ Отклонить", callback_data=f"reject:{pid}"),
+    ]])
+    try:
+        await bot.send_message(
+            ADMIN_ID,
+            f"💰 Покупка с сайта #{pid}\nЗаказ: {token}\n"
+            f"Тариф: {t.get('title', o['plan'])} ({o['plan']})\n"
+            f"Сумма: {price} {method.upper()}\nTxid: {txid}\n"
+            f"Страница клиента: https://dagvpn.pro/kupit.html?t={token}",
+            reply_markup=admin_kb,
+        )
+    except Exception:
+        pass
+    return web.json_response({"ok": True, "status": "review"})
+
+
+async def api_web_status(request):
+    token = request.query.get("t", "")
+    o = web_order(token)
+    if not o:
+        return web.json_response({"ok": False, "error": "Заказ не найден"}, status=404)
+    t = TARIFFS.get(o["plan"]) or {}
+    return web.json_response({
+        "ok": True, "status": o["status"], "plan": o["plan"],
+        "title": t.get("title"), "days": t.get("days"), "gb": t.get("gb"),
+        "sub_url": subw_url(token) if o["status"] == "paid" else None,
+    })
+
+
+async def api_web_qr(request):
+    token = request.query.get("t", "")
+    o = web_order(token)
+    if not o or o["status"] != "paid":
+        return web.json_response({"ok": False}, status=404)
+    try:
+        import io
+        import qrcode
+        img = qrcode.make(subw_url(token))
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        return web.Response(body=buf.getvalue(), content_type="image/png",
+                            headers={"Cache-Control": "no-store"})
+    except Exception as e:
+        print("qr error:", repr(e), flush=True)
+        return web.json_response({"ok": False, "error": "qr unavailable"}, status=500)
+
+
+async def api_subw(request):
+    """Подписка для клиента, купившего на сайте (без Telegram)."""
+    token = request.match_info.get("token", "")
+    o = web_order(token)
+    if not o or o["status"] != "paid" or not o["mz_user"]:
+        return web.json_response({"ok": False}, status=404)
+    body = build_sub_for(o["mz_user"], with_hy2=True)
+    if not body:
+        return web.json_response({"ok": False}, status=404)
+    return web.Response(text=body, headers={
+        "Content-Type": "text/plain; charset=utf-8",
+        "Profile-Title": "base64:" + base64.b64encode("DAG VPN".encode()).decode(),
+        "Cache-Control": "no-store",
+    })
+
+
 async def start_api(bot):
     app = web.Application()
     app["bot"] = bot
@@ -2784,6 +3019,12 @@ async def start_api(bot):
     app.router.add_post("/app/api/platega-pay", api_platega_pay)
     app.router.add_post("/app/api/platega-check", api_platega_check)
     app.router.add_get("/app/api/sub/{token}", api_sub)
+    app.router.add_get("/app/api/subw/{token}", api_subw)
+    app.router.add_get("/app/api/web/tariffs", api_web_tariffs)
+    app.router.add_post("/app/api/web/order", api_web_order)
+    app.router.add_post("/app/api/web/crypto-tx", api_web_crypto_tx)
+    app.router.add_get("/app/api/web/status", api_web_status)
+    app.router.add_get("/app/api/web/qr", api_web_qr)
     app.router.add_post("/app/api/notify", api_notify)
     app.router.add_get("/app/api/wallets", api_wallets)
     app.router.add_post("/app/api/topup", api_topup)

@@ -173,6 +173,31 @@ except (ConnectionError, XrayError, ...):
 
 ---
 
+### Покупка без Telegram (веб-касса)
+
+> Нужна потому, что из РФ без VPN Telegram недоступен (замер: `api.telegram.org` и `t.me` — таймаут 15 с).
+> Витрина открывается без VPN, значит платёж тоже должен.
+
+| Часть | Реализация |
+| :--- | :--- |
+| Страница | `https://dagvpn.pro/kupit.html` (статика в `/opt/http80`, `site/kupit.html`) |
+| Тарифы | `GET /app/api/web/tariffs` — публично, без подписи |
+| Заказ картой | `POST /app/api/web/order {plan, method:"card"}` → `{token, redirect}` (Platega) |
+| Заказ криптой | `POST /app/api/web/order {plan, method:"crypto"}` → адрес + сумма |
+| Подтверждение крипты | `POST /app/api/web/crypto-tx {token, method, txid}` → заявка админу на проверку |
+| Статус | `GET /app/api/web/status?t=<token>` → `pending` / `paid` + `sub_url` |
+| QR | `GET /app/api/web/qr?t=<token>` — PNG, генерируется **локально** (не через внешний сервис) |
+| Подписка | `GET /app/api/subw/<token>` — ссылки для Marzban-пользователя `w<token>` |
+
+Идентификация — случайный `order_token` (22 символа, `os.urandom`), он же ключ доступа к странице заказа.
+Пользователь в Marzban создаётся **только после подтверждения оплаты** (`activate_web_order`), повторная активация исключена проверкой `status='paid'` + unique index на `web_orders.tx`.
+
+После оплаты Platega возвращает браузер на `https://dagvpn.pro/kupit.html?t=<token>` (для веб-заказов `return_url` передаётся в `platega_create`), а не в Telegram — иначе клиент без VPN не увидел бы ключ.
+
+**Что осталось:** продление для веб-клиентов (сейчас нужно купить заново либо обратиться в поддержку) и e-mail-доставка ключа.
+
+---
+
 ## 8. Подписка, промо и антифрод
 
 ### Подписка
