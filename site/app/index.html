@@ -955,7 +955,12 @@ function renderStatus(s){
   const C = 2 * Math.PI * 43;
   el("ringfg").style.strokeDasharray = C;
   el("ringfg").style.strokeDashoffset = C * (1 - pct / 100);
-  el("dev-count").textContent = s.devices ? ("до " + s.devices) : "—";
+  const dUsed = s.devices_used || 0;
+  el("dev-count").textContent = s.devices
+    ? (dUsed ? (dUsed + " из " + s.devices) : ("до " + s.devices))
+    : "—";
+  const dRow = el("dev-count");
+  if (dRow && s.devices && dUsed > s.devices) dRow.style.color = "#ffc46b";
   if (s.url){
     el("sublink").style.display = "block"; el("sublink").textContent = s.url;
     el("btn-copy").style.display = "block";

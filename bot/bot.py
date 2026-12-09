@@ -587,6 +587,7 @@ async def api_sub(request):
         return web.json_response({"ok": False}, status=404)
     ua = (request.headers.get("User-Agent") or "").lower()
     print("sub fetch:", uid, "| UA:", (request.headers.get("User-Agent") or "")[:120], flush=True)
+    note_device_ua(f"u{uid}", request)
     # INCY/INCY Connect: отдаём только VLESS и без routing-профиля —
     # их ядро отклоняло подписку с hysteria2-ссылками («ядро не приняло параметры конфигурации»).
     # Вернуть HY2/routing можно будет, когда выясним, какой именно элемент ломает импорт.
@@ -2379,6 +2380,7 @@ async def api_me(request):
             "used_gb": round(int(info.get("used_traffic") or 0) / 1024**3, 2),
             "limit_gb": limit_gb,
             "devices": devices,
+            "devices_used": devices_used(f"u{uid}"),
             "url": sub_url(uid),
         },
     })
@@ -3215,6 +3217,7 @@ async def api_subw(request):
     o = web_order(token)
     if not o or o["status"] != "paid" or not o["mz_user"]:
         return web.json_response({"ok": False}, status=404)
+    note_device_ua(o["mz_user"], request)
     body = build_sub_for(o["mz_user"], with_hy2=True)
     if not body:
         return web.json_response({"ok": False}, status=404)
@@ -3222,6 +3225,134 @@ async def api_subw(request):
         "Content-Type": "text/plain; charset=utf-8",
         "Profile-Title": "base64:" + base64.b64encode("DAG VPN".encode()).decode(),
         "Cache-Control": "no-store",
+    })
+
+
+# ==================== УСТРОЙСТВА (сколько устройств реально подключено) ====================
+# Источник: access-логи Xray на нодах. Оттуда видно "from <IP> ... email: 2.<username>".
+# Устройство считается по уникальному IP за окно DEVICE_WINDOW (мобильные сети меняют IP —
+# поэтому это «устройства за последние минуты», а не строгий инвентарь).
+
+DEVICE_WINDOW = 900  # окно актуальности, сек
+
+DB.execute(
+    """CREATE TABLE IF NOT EXISTS user_devices (
+        username TEXT NOT NULL,
+        ip TEXT NOT NULL,
+        node TEXT,
+        last_seen INTEGER,
+        ua TEXT,
+        PRIMARY KEY (username, ip)
+    )"""
+)
+DB.commit()
+try:
+    _dc = [r[1] for r in DB.execute("PRAGMA table_info(user_devices)").fetchall()]
+    if _dc and "ua" not in _dc:
+        DB.execute("ALTER TABLE user_devices ADD COLUMN ua TEXT")
+        DB.commit()
+except Exception:
+    pass
+
+
+def device_client_ip(request):
+    """Реальный IP клиента: Caddy прокидывает X-Forwarded-For."""
+    xff = (request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+    return (xff or request.remote or "")[:45]
+
+
+def note_device_ua(username, request):
+    """Запоминаем тип устройства (User-Agent), когда клиент забирает подписку."""
+    try:
+        ip = device_client_ip(request)
+        ua = (request.headers.get("User-Agent") or "")[:80]
+        if not ip or not ua:
+            return
+        now = int(time.time())
+        DB.execute(
+            "INSERT INTO user_devices (username, ip, node, last_seen, ua) VALUES (?,?,?,?,?) "
+            "ON CONFLICT(username, ip) DO UPDATE SET last_seen=excluded.last_seen, ua=excluded.ua",
+            (username, ip, "sub", now, ua))
+        DB.commit()
+    except Exception:
+        pass
+
+
+def devices_used(username, window=DEVICE_WINDOW):
+    try:
+        row = DB.execute(
+            "SELECT COUNT(DISTINCT ip) FROM user_devices WHERE username=? AND last_seen>=?",
+            (username, int(time.time()) - window)).fetchone()
+        return int(row[0] or 0) if row else 0
+    except Exception:
+        return 0
+
+
+def devices_list(username, window=DEVICE_WINDOW):
+    try:
+        return [{"ip": r[0], "node": r[1], "seen": r[2], "ua": r[3]} for r in DB.execute(
+            "SELECT ip, node, last_seen, ua FROM user_devices WHERE username=? AND last_seen>=? "
+            "ORDER BY last_seen DESC LIMIT 20",
+            (username, int(time.time()) - window)).fetchall()]
+    except Exception:
+        return []
+
+
+def devices_limit_for(username):
+    """Лимит устройств по тарифу: определяем тариф по объёму (ГБ) в Marzban."""
+    try:
+        info = mb_get_user(username) or {}
+        gb = int(round(int(info.get("data_limit") or 0) / 1024 ** 3))
+        for cfg in TIERS.values():
+            if cfg["gb"] == gb:
+                return int(cfg["devices"])
+    except Exception:
+        pass
+    return 1
+
+
+async def api_node_devices(request):
+    """Приём сводки от агента ноды: {node, users: {username: [ip, ...]}}."""
+    if not WATCHDOG_TOKEN:
+        return web.json_response({"ok": False}, status=401)
+    if not hmac.compare_digest(request.headers.get("X-Watchdog-Token") or "", WATCHDOG_TOKEN):
+        return web.json_response({"ok": False}, status=401)
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "bad json"}, status=400)
+    node = str(data.get("node") or "")[:24]
+    users = data.get("users") or {}
+    now = int(time.time())
+    added = 0
+    for uname, ips in list(users.items())[:500]:
+        if not isinstance(ips, list):
+            continue
+        for ip in ips[:50]:
+            ip = str(ip)[:45]
+            if not ip:
+                continue
+            DB.execute(
+                "INSERT INTO user_devices (username, ip, node, last_seen) VALUES (?,?,?,?) "
+                "ON CONFLICT(username, ip) DO UPDATE SET last_seen=excluded.last_seen, "
+                "node=excluded.node", (str(uname)[:64], ip, node, now))
+            added += 1
+    DB.execute("DELETE FROM user_devices WHERE last_seen < ?", (now - 6 * 3600,))
+    DB.commit()
+    return web.json_response({"ok": True, "saved": added})
+
+
+async def api_web_devices(request):
+    """Сколько устройств подключено по веб-заказу (для страницы заказа)."""
+    token = request.query.get("t", "")
+    o = web_order(token)
+    if not o or not o.get("mz_user"):
+        return web.json_response({"ok": False}, status=404)
+    return web.json_response({
+        "ok": True,
+        "limit": devices_limit_for(o["mz_user"]),
+        "used": devices_used(o["mz_user"]),
+        "list": devices_list(o["mz_user"]),
     })
 
 
@@ -3246,6 +3377,8 @@ async def start_api(bot):
     app.router.add_get("/app/api/web/status", api_web_status)
     app.router.add_get("/app/api/web/qr", api_web_qr)
     app.router.add_post("/app/api/web/recover", api_web_recover)
+    app.router.add_post("/app/api/node-devices", api_node_devices)
+    app.router.add_get("/app/api/web/devices", api_web_devices)
     app.router.add_post("/app/api/notify", api_notify)
     app.router.add_get("/app/api/wallets", api_wallets)
     app.router.add_post("/app/api/topup", api_topup)

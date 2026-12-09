@@ -229,6 +229,7 @@
         <button class="btn ghost sm" id="d-copy">📋</button></div>
       <img class="qr" id="d-qr" alt="QR-код подписки">
       <p class="note">Отсканируйте QR камерой телефона или скопируйте ссылку.</p>
+      <div class="kv" style="margin-top:10px"><span>Устройства по тарифу</span><b id="d-dev">—</b></div>
     </div>
     <div class="card">
       <b>Как подключиться</b>
@@ -461,6 +462,16 @@ function showDone(d){
     $('d-copy').textContent = '✅';
     setTimeout(() => $('d-copy').textContent = '📋', 1500);
   });
+  // сколько устройств подключено по этому ключу
+  fetch('/api/web/devices?t=' + encodeURIComponent(curToken))
+    .then(r => r.json())
+    .then(v => {
+      if (!v.ok) return;
+      const used = v.used || 0, lim = v.limit || 1;
+      $('d-dev').textContent = `подключено ${used} из ${lim}`;
+      if (used > lim) $('d-dev').style.color = '#ffc46b';
+    })
+    .catch(() => {});
   window.scrollTo(0, 0);
 }
 

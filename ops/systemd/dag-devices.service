@@ -1,0 +1,10 @@
+[Unit]
+Description=DAG VPN devices agent (per-user IP counts from Xray access log)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=WATCHDOG_TOKEN=CHANGE_ME
+Environment=DEVICES_NODE=node
+ExecStart=/usr/bin/python3 /usr/local/bin/dag-devices.py
