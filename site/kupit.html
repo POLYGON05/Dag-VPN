@@ -191,7 +191,10 @@ function renderTariffs(){
     el.classList.add('on');
     chosen = el.dataset.key;
   });
-  const first = document.querySelector('.p');
+  // предвыбор тарифа из ссылки (например, с витрины: /kupit.html?plan=pro_1)
+  const want = new URLSearchParams(location.search).get('plan');
+  const target = want ? document.querySelector(`.p[data-key="${want}"]`) : null;
+  const first = target || document.querySelector('.p');
   if (first) first.click();
 }
 
