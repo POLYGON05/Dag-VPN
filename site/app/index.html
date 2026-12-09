@@ -426,6 +426,7 @@
           </div>
         </div>
         <div class="devrow"><span>🖥 Устройства по тарифу</span><b id="dev-count">—</b></div>
+        <div class="small" id="dev-warn" style="display:none;color:#ffc46b;margin:-2px 0 8px;font-size:12.5px"></div>
         <div class="balance">
           <div class="bal"><b id="bal-money">0 ₽</b><span>👛 баланс</span></div>
           <div class="bal"><b id="bal-ref">0 ₽</b><span>👥 за друзей</span></div>
@@ -960,7 +961,18 @@ function renderStatus(s){
     ? (dUsed ? (dUsed + " из " + s.devices) : ("до " + s.devices))
     : "—";
   const dRow = el("dev-count");
-  if (dRow && s.devices && dUsed > s.devices) dRow.style.color = "#ffc46b";
+  const dWarn = el("dev-warn");
+  if (dWarn){
+    if (s.devices && dUsed > s.devices){
+      dRow.style.color = "#ffc46b";
+      dWarn.style.display = "block";
+      dWarn.textContent = "Подключено больше устройств, чем допускает тариф — отключите лишние, "
+                        + "иначе скорость может снизиться.";
+    } else {
+      dRow.style.color = "";
+      dWarn.style.display = "none";
+    }
+  }
   if (s.url){
     el("sublink").style.display = "block"; el("sublink").textContent = s.url;
     el("btn-copy").style.display = "block";

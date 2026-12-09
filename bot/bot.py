@@ -3299,16 +3299,85 @@ def devices_list(username, window=DEVICE_WINDOW):
 
 
 def devices_limit_for(username):
-    """Лимит устройств по тарифу: определяем тариф по объёму (ГБ) в Marzban."""
+    """Лимит устройств по тарифу: определяем тариф по объёму (ГБ) в Marzban.
+    Кэшируем на час — иначе на каждой сводке дёргаем панель по каждому пользователю."""
+    now = int(time.time())
+    hit = _LIMIT_CACHE.get(username)
+    if hit and now - hit[1] < 3600:
+        return hit[0]
+    limit = 1
     try:
         info = mb_get_user(username) or {}
         gb = int(round(int(info.get("data_limit") or 0) / 1024 ** 3))
         for cfg in TIERS.values():
             if cfg["gb"] == gb:
-                return int(cfg["devices"])
+                limit = int(cfg["devices"])
+                break
     except Exception:
         pass
-    return 1
+    _LIMIT_CACHE[username] = (limit, now)
+    return limit
+
+
+_LIMIT_CACHE = {}
+DEVICE_ALERT_COOLDOWN = 86400  # не чаще раза в сутки на пользователя
+
+DB.execute(
+    """CREATE TABLE IF NOT EXISTS device_notices (
+        username TEXT PRIMARY KEY,
+        last_sent INTEGER,
+        used INTEGER
+    )"""
+)
+DB.commit()
+
+
+async def notify_user_devices(bot, username, used, limit):
+    """Мягкое предупреждение клиенту: превышение лимита устройств."""
+    if not username.startswith("u"):
+        return  # веб-клиенту письмо не шлём: SMTP не у всех настроен
+    try:
+        tg_id = int(username[1:])
+    except ValueError:
+        return
+    try:
+        await bot.send_message(
+            tg_id,
+            f"🖥 По подписке сейчас подключено {used} устройств(а), а тариф допускает {limit}.\n\n"
+            f"Отключите лишние: в приложении нажмите «Отключить» или удалите подписку "
+            f"на ненужном устройстве.\n\n"
+            f"Если устройств действительно не больше — ничего делать не нужно: "
+            f"мобильный оператор мог сменить IP, и счётчик посчитал его как новое устройство.",
+        )
+    except Exception as e:
+        print("device notice error:", repr(e), flush=True)
+
+
+async def check_device_limits(bot, usernames):
+    """Возвращает список превышений и предупреждает клиентов (без блокировок)."""
+    now = int(time.time())
+    over = []
+    for uname in usernames:
+        try:
+            used = devices_used(uname)
+            if used <= 1:
+                continue
+            limit = devices_limit_for(uname)
+        except Exception:
+            continue
+        if used <= limit:
+            continue
+        over.append({"username": uname, "used": used, "limit": limit})
+        row = DB.execute("SELECT last_sent FROM device_notices WHERE username=?", (uname,)).fetchone()
+        if row and now - int(row[0] or 0) < DEVICE_ALERT_COOLDOWN:
+            continue
+        DB.execute(
+            "INSERT INTO device_notices (username, last_sent, used) VALUES (?,?,?) "
+            "ON CONFLICT(username) DO UPDATE SET last_sent=excluded.last_sent, used=excluded.used",
+            (uname, now, used))
+        DB.commit()
+        await notify_user_devices(bot, uname, used, limit)
+    return over
 
 
 async def api_node_devices(request):
@@ -3339,7 +3408,12 @@ async def api_node_devices(request):
             added += 1
     DB.execute("DELETE FROM user_devices WHERE last_seen < ?", (now - 6 * 3600,))
     DB.commit()
-    return web.json_response({"ok": True, "saved": added})
+    over = []
+    try:
+        over = await check_device_limits(request.app["bot"], list(users.keys()))
+    except Exception as e:
+        print("device limits check error:", repr(e), flush=True)
+    return web.json_response({"ok": True, "saved": added, "over": over})
 
 
 async def api_web_devices(request):

@@ -15,7 +15,8 @@ import httpx
 
 LOG = "/var/log/dag-monitor.log"
 STATE_FILE = "/var/lib/dag-monitor/state.json"
-NOTIFY_API = "http://127.0.0.1:8081/app/api/notify"
+BOT_BASE = os.environ.get("BOT_BASE_URL", "http://100.122.104.87:8081")  # бот живёт на Финляндии
+NOTIFY_API = BOT_BASE + "/app/api/notify"
 TOKEN = os.environ.get("WATCHDOG_TOKEN", "")
 
 PANEL_URL = os.environ.get("PANEL_URL", "http://100.125.219.11:8001/")
@@ -30,7 +31,7 @@ NODE_ERROR_MIN = 10
 EXIT_FAIL_RESTART = 2
 CHECK_URL = "https://www.google.com/"
 # Heartbeat бота: 401 на /api/me без авторизации — это нормальный ответ живого бота
-BOT_URL = "http://127.0.0.1:8081/app/api/me"
+BOT_URL = BOT_BASE + "/app/api/me"
 BOT_FAIL_RESTART = 2
 
 
