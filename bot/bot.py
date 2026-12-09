@@ -156,9 +156,6 @@ for _tier, _cfg in TIERS.items():
             "tier": _tier,
         }
 
-# Приветственный бонус на первый заказ (как у конкурентов)
-WELCOME_BONUS_RUB = 100
-
 DATA_LIMIT_BYTES = DATA_LIMIT_GB * 1024 * 1024 * 1024  # фолбэк на случай тарифа без "gb"
 
 # ----------------------------- База (SQLite) -----------------------------
@@ -657,23 +654,21 @@ def spend_balance(tg_id, rub: int):
 
 
 def calc_discount(tariff_key, tg_id):
-    """(welcome, за_друзей, всего) в рублях для конкретного тарифа."""
+    """(0, за_друзей, всего) в рублях для конкретного тарифа.
+
+    Приветственного бонуса больше нет — остаётся только баланс за друзей.
+    """
     rub = TARIFFS[tariff_key].get("rub", 0)
     if not rub:
         return 0, 0, 0
-    welcome = (
-        WELCOME_BONUS_RUB
-        if (has_bonus(tg_id) and rub > WELCOME_BONUS_RUB + 50)
-        else 0
-    )
-    ref = min(get_ref_balance(tg_id), max(0, rub - welcome - 1))
-    return welcome, ref, welcome + ref
+    ref = min(get_ref_balance(tg_id), max(0, rub - 1))
+    return 0, ref, ref
 
 
 def price_with_bonus(tariff_key, tg_id, method):
     """(цена, размер скидки, цена без скидки) с учётом бонусов.
 
-    Скидки: приветственный бонус (один раз на платный тариф) и баланс за друзей.
+    Скидка — только баланс за приглашённых друзей (приветственного бонуса нет).
     Для звёзд и крипты скидка пересчитывается пропорционально рублёвой цене.
     """
     t = TARIFFS[tariff_key]
@@ -1149,14 +1144,6 @@ async def start(msg: Message, command: CommandObject):
     name = (msg.from_user.first_name or "друг").strip()
     await msg.answer(welcome_text(msg.from_user.id, name), parse_mode="HTML", reply_markup=main_kb())
     await msg.answer("Меню всегда под рукой 👇", reply_markup=reply_kb())
-    if is_new:
-        await msg.answer(
-            "🎁 <b>Приветственный бонус</b>\n\n"
-            f"Начислили <b>{WELCOME_BONUS_RUB} ₽</b> на первый заказ — скидка "
-            "применится автоматически при оплате тарифа (кроме пробного).\n"
-            "Выберите «💰 Тарифы», чтобы посмотреть цены.",
-            parse_mode="HTML",
-        )
     # Deep-link из сайта/мини-аппа:
     # start=plus|pro|ultima|family → выбор периода; start=<plan_key> (plus_1 и т.п.) → сразу оплата
     if args.endswith("_stars") and args[:-6] in TARIFFS:
@@ -1201,12 +1188,6 @@ async def checkchannel(cb: CallbackQuery):
     is_new = ensure_user(cb.from_user.id)
     name = (cb.from_user.first_name or "друг").strip()
     await cb.message.answer(welcome_text(cb.from_user.id, name), parse_mode="HTML", reply_markup=main_kb())
-    if is_new:
-        await cb.message.answer(
-            f"🎁 <b>Приветственный бонус</b>\n\nНачислили <b>{WELCOME_BONUS_RUB} ₽</b> на первый заказ — "
-            "скидка применится автоматически при оплате тарифа (кроме пробного).",
-            parse_mode="HTML",
-        )
     try:
         await cb.message.delete()
     except Exception:
@@ -1812,10 +1793,8 @@ async def pay(cb: CallbackQuery, state: FSMContext):
         return
 
     price, bonus, base = price_with_bonus(tariff, cb.from_user.id, method)
-    w, r, _d = calc_discount(tariff, cb.from_user.id)
+    _w, r, _d = calc_discount(tariff, cb.from_user.id)
     parts = []
-    if w:
-        parts.append(f"бонус −{w} ₽")
     if r:
         parts.append(f"за друзей −{r} ₽")
     bonus_line = (
@@ -2245,7 +2224,7 @@ async def api_me(request):
         cur = DB.execute("SELECT bonus_used, referral_balance, balance FROM users WHERE tg_id=?", (uid,))
         row = cur.fetchone()
         if row:
-            bal["welcome"] = WELCOME_BONUS_RUB if not row[0] else 0
+            bal["welcome"] = 0  # приветственный бонус отменён
             bal["referral"] = int(row[1] or 0)
             bal["balance"] = int(row[2] or 0)
     except Exception:

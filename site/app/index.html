@@ -390,15 +390,14 @@
     <div class="scr" id="scr-offer">
       <button class="back" data-back="scr-install">‹ Назад</button>
       <div class="center" style="margin-top:14px">
-        <h2 style="font-size:24px;font-weight:800;margin:0">Дарим 100 ₽ на баланс</h2>
-        <div class="muted" style="font-size:14px;margin-top:6px">— это 20 дней доступа по 5 ₽/день</div>
+        <h2 style="font-size:24px;font-weight:800;margin:0">Оформите подписку</h2>
+        <div class="muted" style="font-size:14px;margin-top:6px">Доступ от 5 ₽ в день — без обязательств</div>
       </div>
       <div class="card" style="margin-top:18px">
-        <b>Забрать подписку</b>
-        <p class="small" style="margin-top:6px">Бонус применится автоматически при оплате любого тарифа (кроме пробного 49 ₽).</p>
-        <button class="btn" id="btn-take">Забрать подписку</button>
+        <b>Начать пользоваться</b>
+        <p class="small" style="margin-top:6px">Выберите тариф — оплата звёздами, картой или балансом.</p>
+        <button class="btn" id="btn-take">Оформить подписку</button>
       </div>
-      <button class="btn ghost" id="btn-decline">Отказаться от бонуса</button>
     </div>
   </div>
 
@@ -433,7 +432,6 @@
         <div class="devrow"><span>🖥 Устройства по тарифу</span><b id="dev-count">—</b></div>
         <div class="balance">
           <div class="bal"><b id="bal-money">0 ₽</b><span>👛 баланс</span></div>
-          <div class="bal"><b id="bal-welcome">0 ₽</b><span>🎁 приветственный бонус</span></div>
           <div class="bal"><b id="bal-ref">0 ₽</b><span>👥 за друзей</span></div>
         </div>
         <div class="link" id="sublink" style="display:none"></div>
@@ -1000,7 +998,6 @@ function renderDeeplinks(url){
 
 function setBalance(b){
   el("bal-money").textContent = (b && b.balance ? b.balance : 0) + " ₽";
-  el("bal-welcome").textContent = (b && b.welcome ? b.welcome : 0) + " ₽";
   el("bal-ref").textContent = (b && b.referral ? b.referral : 0) + " ₽";
   el("hdr-bal").textContent = (b && b.balance ? b.balance : 0) + " ₽";
 }
@@ -1176,12 +1173,6 @@ el("btn-next-platform").onclick = () => {
 };
 el("btn-next-install").onclick = () => show("scr-offer");
 el("btn-take").onclick = () => buyInline("day");
-el("btn-decline").onclick = () => {
-  el("wizard").style.display = "none";
-  el("main").style.display = "block";
-  el("nav").style.display = "flex";
-  showTab("page-tarifs");
-};
 
 /* --- pay sheet --- */
 el("paysheet").addEventListener("click", (e) => { if (e.target === el("paysheet")) hidePaySheet(); });
