@@ -2415,11 +2415,7 @@ async def api_me(request):
     expire = int(info.get("expire") or 0)
     days = max(0, (expire - int(time.time())) // 86400) if expire else 0
     limit_gb = round(int(info.get("data_limit") or 0) / 1024**3)
-    devices = 1
-    for _t in TIERS.values():
-        if _t["gb"] == limit_gb:
-            devices = _t["devices"]
-            break
+    devices = devices_limit_for(f"u{uid}")  # учитывает персональное исключение
     return web.json_response({
         "ok": True,
         "balance": bal,
@@ -3382,6 +3378,12 @@ def devices_limit_for(username):
         return hit[0]
     limit = 1
     try:
+        # Персональное исключение важнее тарифа
+        ov = DB.execute("SELECT lim FROM device_limits WHERE username=?", (username,)).fetchone()
+        if ov and int(ov[0] or 0) > 0:
+            limit = int(ov[0])
+            _LIMIT_CACHE[username] = (limit, now)
+            return limit
         info = mb_get_user(username) or {}
         gb = int(round(int(info.get("data_limit") or 0) / 1024 ** 3))
         for cfg in TIERS.values():
@@ -3396,6 +3398,18 @@ def devices_limit_for(username):
 
 _LIMIT_CACHE = {}
 DEVICE_ALERT_COOLDOWN = 86400  # не чаще раза в сутки на пользователя
+
+# Персональные лимиты устройств: переопределяют значение из тарифа
+# (нужно для своих аккаунтов, поддержки и бонусов — без смены тарифа).
+DB.execute(
+    """CREATE TABLE IF NOT EXISTS device_limits (
+        username TEXT PRIMARY KEY,
+        lim INTEGER NOT NULL,
+        note TEXT,
+        updated_at INTEGER
+    )"""
+)
+DB.commit()
 
 DB.execute(
     """CREATE TABLE IF NOT EXISTS device_notices (
