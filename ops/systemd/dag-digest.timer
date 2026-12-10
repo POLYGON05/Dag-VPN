@@ -1,8 +1,8 @@
 [Unit]
-Description=Send DAG digest every day at 10:00
+Description=Daily DAG VPN digest at 10:00 MSK
 
 [Timer]
-OnCalendar=*-*-* 10:00:00
+OnCalendar=*-*-* 10:00:00 Europe/Moscow
 Persistent=true
 
 [Install]

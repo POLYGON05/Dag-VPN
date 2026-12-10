@@ -1,0 +1,27 @@
+# Ротация логов DAG VPN (ноды Швеция/Финляндия).
+# ВАЖНО: этот файл — единственный, который описывает эти логи.
+# Раньше рядом лежал dag-node-logs с теми же путями, из-за дубля logrotate падал целиком
+# (error: duplicate log entry) и логи не ротировались ни на одной машине.
+
+/var/lib/marzban/logs/*.log /var/lib/marzban-node/logs/*.log {
+    su root root
+    daily
+    rotate 3
+    maxsize 200M
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+}
+
+/var/log/dag-monitor.log {
+    su root root
+    daily
+    rotate 7
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+}

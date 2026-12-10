@@ -1,6 +1,6 @@
 [Unit]
-Description=DAG VPN daily digest
-After=network-online.target
+Description=DAG VPN daily digest (Finland — там, где живёт бот)
+After=network.target
 
 [Service]
 Type=oneshot
