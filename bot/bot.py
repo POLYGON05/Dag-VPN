@@ -1319,22 +1319,22 @@ async def give_free_trial(tg_id):
     """Сутки бесплатно — один раз на аккаунт. Возвращает (ok, ссылка_или_причина)."""
     ensure_user(tg_id)
     if time.time() > FREE_TRIAL_UNTIL:
-        return False, "Акция «14 дней бесплатно» закончилась — выберите тариф."
+        return False, "Акция «14 дней бесплатно» закончилась — выберите тариф.", 0
     if free_trial_used(tg_id):
-        return False, "Пробный период уже использован — выберите тариф."
+        return False, "Пробный период уже использован — выберите тариф.", 0
     info = None
     try:
         info = mb_get_user(f"u{tg_id}")
     except Exception:
         info = None
     if info and info.get("status") == "active" and int(info.get("expire") or 0) > time.time():
-        return False, "У вас уже есть активная подписка."
+        return False, "У вас уже есть активная подписка.", 0
     try:
         mb_create_user(f"u{tg_id}", FREE_TRIAL_DAYS, FREE_TRIAL_GB)
         sub_url = sub_url(tg_id)
     except Exception as e:
         print("free trial error:", repr(e), flush=True)
-        return False, "Не удалось выдать пробный доступ — напишите в поддержку."
+        return False, "Не удалось выдать пробный доступ — напишите в поддержку.", 0
     mark_free_trial(tg_id)
     ref_bonus = grant_referee_bonus(tg_id)
     pid = add_payment(tg_id, "-", "trial24", "free", "0 RUB")
