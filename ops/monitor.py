@@ -20,13 +20,29 @@ NOTIFY_API = BOT_BASE + "/app/api/notify"
 TOKEN = os.environ.get("WATCHDOG_TOKEN", "")
 
 PANEL_URL = os.environ.get("PANEL_URL", "http://100.125.219.11:8001/")
-EXPECTED_SOURCE_IP = "138.124.34.53"
+EXPECTED_SOURCE_IP = os.environ.get("EXPECTED_SOURCE_IP", "45.15.152.206")
 DOMAINS = {
     "app.dagvpn.pro": "138.124.34.53",
     "panel.dagvpn.pro": "138.124.34.53",
     "dagvpn.pro": "138.124.34.53",
 }
-EXITS = {"sweden": None, "finland": "45.15.152.206"}
+# Выходы для проверки: "имя" (проверять локально) или "имя=хост" (по SSH).
+# Задаётся через env EXITS, например: EXITS=finland  или  EXITS=finland,sweden=138.124.34.53
+def _exits_from_env():
+    raw = os.environ.get("EXITS", "")
+    out = {}
+    for part in raw.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "=" in part:
+            k, _, v = part.partition("=")
+            out[k.strip()] = v.strip() or None
+        else:
+            out[part] = None
+    return out
+
+EXITS = _exits_from_env() or {"finland": None}
 NODE_ERROR_MIN = 10
 EXIT_FAIL_RESTART = 2
 CHECK_URL = "https://www.google.com/"
