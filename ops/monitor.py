@@ -169,12 +169,20 @@ def check_nodes():
             state[key] = time.time()
             notify(f"⚠️ Узел «{nid}» в статусе «{status}». Слежу, перезапущу при затяжном сбое.")
         elif time.time() - since > NODE_ERROR_MIN * 60:
-            log(f"node {nid} error > {NODE_ERROR_MIN}мин — рестарт")
-            notify(f"🔄 Сторож: узел «{nid}» в «error» дольше {NODE_ERROR_MIN} мин. Перезапускаю…")
-            if addr == "138.124.34.53":
-                subprocess.run(["docker", "restart", "marzban-node"], capture_output=True, timeout=120)
-            elif addr:
-                ssh(addr, "docker restart marzban-node")
+            # Перезапускаем ТОЛЬКО локальную ноду. Раньше здесь сравнивался
+            # захардкоженный IP Швеции: на Финляндии это приводило к тому, что
+            # падение УДАЛЁННОГО узла перезапускало локальную ноду и рвало
+            # клиентов каждые 15 минут. Чужой узел не трогаем — только алертим.
+            if addr and addr == LOCAL_NODE_ADDR:
+                log(f"node {nid} error > {NODE_ERROR_MIN}мин — рестарт локальной ноды")
+                notify(f"🔄 Сторож: локальный узел «{nid}» в «error» дольше "
+                       f"{NODE_ERROR_MIN} мин. Перезапускаю…")
+                subprocess.run(["docker", "restart", "marzban-node"],
+                               capture_output=True, timeout=120)
+            else:
+                log(f"node {nid} ({addr}) error > {NODE_ERROR_MIN}мин — удалённый, только алерт")
+                notify(f"⚠️ Узел «{nid}» ({addr}) не отвечает дольше {NODE_ERROR_MIN} мин. "
+                       f"Скорее всего проблема на стороне хостера — проверьте сервер.")
             state[key] = time.time()
     save_state(state)
 
