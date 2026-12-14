@@ -181,9 +181,14 @@ def check_nodes():
                 subprocess.run(["docker", "restart", "marzban-node"],
                                capture_output=True, timeout=120)
             else:
-                log(f"node {nid} ({addr}) error > {NODE_ERROR_MIN}мин — удалённый, только алерт")
-                notify(f"⚠️ Узел «{nid}» ({addr}) не отвечает дольше {NODE_ERROR_MIN} мин. "
-                       f"Скорее всего проблема на стороне хостера — проверьте сервер.")
+                # Чужой узел (например, упавший хостинг) не трогаем — только алерт,
+                # и не чаще раза в 6 часов, иначе это превращается в спам в Telegram.
+                alert_key = f"node_alert_{nid}"
+                if time.time() - float(state.get(alert_key, 0)) > 6 * 3600:
+                    log(f"node {nid} ({addr}) error > {NODE_ERROR_MIN}мин — удалённый, только алерт")
+                    notify(f"⚠️ Узел «{nid}» ({addr}) не отвечает дольше {NODE_ERROR_MIN} мин. "
+                           f"Скорее всего проблема на стороне хостера — проверьте сервер.")
+                    state[alert_key] = time.time()
             state[key] = time.time()
     save_state(state)
 
