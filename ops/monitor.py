@@ -43,6 +43,7 @@ def _exits_from_env():
     return out
 
 EXITS = _exits_from_env() or {"finland": None}
+LOCAL_NODE_ADDR = os.environ.get("LOCAL_NODE_ADDR", "45.15.152.206")
 NODE_ERROR_MIN = 10
 EXIT_FAIL_RESTART = 2
 CHECK_URL = "https://www.google.com/"
