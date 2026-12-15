@@ -22,9 +22,9 @@ TOKEN = os.environ.get("WATCHDOG_TOKEN", "")
 PANEL_URL = os.environ.get("PANEL_URL", "http://100.125.219.11:8001/")
 EXPECTED_SOURCE_IP = os.environ.get("EXPECTED_SOURCE_IP", "45.15.152.206")
 DOMAINS = {
-    "app.dagvpn.pro": "138.124.34.53",
-    "panel.dagvpn.pro": "138.124.34.53",
-    "dagvpn.pro": "138.124.34.53",
+    "app.dagvpn.pro": "45.15.152.206",
+    "panel.dagvpn.pro": "45.15.152.206",
+    "dagvpn.pro": "45.15.152.206",
 }
 # Выходы для проверки: "имя" (проверять локально) или "имя=хост" (по SSH).
 # Задаётся через env EXITS, например: EXITS=finland  или  EXITS=finland,sweden=138.124.34.53
@@ -265,7 +265,14 @@ def check_dns():
         except Exception:
             ips = []
         if expect not in (ips or []):
-            notify(f"⚠️ DNS: {dom} → {ips or 'не резолвится'} (ожидал {expect})")
+            # алерт про DNS не чаще раза в 6 часов на домен, пока DNS не переключён
+            key = f"dns_alert_{dom}"
+            st = load_state()
+            if time.time() - float(st.get(key, 0)) > 6 * 3600:
+                notify(f"⚠️ DNS: {dom} → {ips or 'не резолвится'} (ожидал {expect})")
+                st[key] = time.time()
+                save_state(st)
+            log(f"dns {dom}: НЕ СОВПАДАЕТ ({ips or 'не резолвится'})")
         else:
             log(f"dns {dom}: ok")
 

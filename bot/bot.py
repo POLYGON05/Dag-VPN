@@ -391,16 +391,10 @@ def platega_lookup(tx):
 
 # ----------------------------- Собственная подписка (все протоколы) -----------------------------
 
-OLD_IP = "138.124.103.18"
-NEW_IP = "138.124.34.53"
-
 HY2_PASSWORD = os.environ.get("HY2_PASSWORD", "")
 HY2_OBFS_PASSWORD = os.environ.get("HY2_OBFS_PASSWORD", "")
 
 HY2_SUB_LINKS = [
-    f"hysteria2://{HY2_PASSWORD}@138.124.34.53:443?sni=www.yandex.ru&insecure=1#HY2-443",
-    f"hysteria2://{HY2_PASSWORD}@138.124.34.53:8443?sni=www.yandex.ru&insecure=1#HY2",
-    f"hysteria2://{HY2_PASSWORD}@138.124.34.53:2053?obfs=salamander&obfs-password={HY2_OBFS_PASSWORD}&sni=www.yandex.ru&insecure=1#HY2-obfs",
     f"hysteria2://{HY2_PASSWORD}@200.169.182.112:2053?obfs=salamander&obfs-password={HY2_OBFS_PASSWORD}&sni=www.yandex.ru&insecure=1#HY2-RU",
 ]
 
@@ -452,7 +446,6 @@ def _clean_vless_link(l: str) -> str:
     строгие парсеры (например, ядро INCY Connect)."""
     if not l.startswith("vless://"):
         return l
-    l = l.replace("@" + OLD_IP, "@" + NEW_IP)  # сервер переехал на новый IP
     frag = ""
     if "#" in l:
         l, _, frag = l.partition("#")
@@ -475,12 +468,10 @@ def build_sub_for(username: str, with_hy2: bool = True):
     links = [_clean_vless_link(l) for l in (info.get("links") or []) if l.startswith("vless://")]
     if not links:
         return None
-    # Порядок: Основной (8443), Резервный (9443), Белый список (мост), Финляндия
+    # Порядок: Финляндия (8443), Белый список (мост), Финляндия · резерв (9443)
     order_keys = (
-        f"@{NEW_IP}:8443",
-        f"@{NEW_IP}:9443",
-        "@200.169.182.112:",
         "@45.15.152.206:8443",
+        "@200.169.182.112:",
         "@45.15.152.206:9443",
     )
     ordered = []
@@ -1429,7 +1420,7 @@ def welcome_text(tg_id, name="друг"):
     """Приветствие по /start — как у конкурентов: польза, оффер, призыв."""
     lines = [f"Привет, <b>{name}</b>! 🚀", ""]
     lines.append("DAG VPN — быстрый доступ к YouTube, Telegram, Instagram и любым сайтам. "
-                 "Сервер в Швеции, канал до 1 Гбит/с, без логов.")
+                 "Сервер в Финляндии, канал до 1 Гбит/с, без логов.")
     lines.append("")
     info = None
     try:
@@ -1588,7 +1579,7 @@ BACKUP_TEXT = (
     "ваш доступ продолжает работать, меняется только способ подключения.\n\n"
     "1️⃣ Мини-приложение: https://app.dagvpn.pro\n"
     "2️⃣ Панель/подписки: https://panel.dagvpn.pro\n"
-    "3️⃣ Прямой IP сервера: <code>138.124.34.53</code> (порт 8443, протокол VLESS/Reality — "
+    "3️⃣ Прямой IP сервера: <code>45.15.152.206</code> (порт 8443, протокол VLESS/Reality — "
     "это то, что уже стоит в вашем профиле).\n"
     "4️⃣ Резервный профиль без DNS (упрощённый вариант):\n"
     "https://dagvpn.pro/v2.json — добавьте как вторую подписку.\n\n"
@@ -2647,8 +2638,6 @@ async def api_platega_check(request):
 
 
 SERVER_NODES = [
-    ("main", "Основной", NEW_IP, 8443, "Стокгольм"),
-    ("backup", "Резервный", NEW_IP, 9443, "Стокгольм-2"),
     ("lte", "Белый список", "200.169.182.112", 443, "Москва"),
     ("fi", "Финляндия", "45.15.152.206", 8443, "Хельсинки"),
 ]
