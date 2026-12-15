@@ -476,6 +476,8 @@ def build_sub_for(username: str, with_hy2: bool = True):
         "@45.15.152.206:9443",
         "@89.127.210.7:8443",
         "@89.127.210.7:9443",
+        "@89.127.201.9:8443",
+        "@89.127.201.9:9443",
     )
     ordered = []
     for key in order_keys:
@@ -496,6 +498,8 @@ def build_sub_for(username: str, with_hy2: bool = True):
             return base + "#" + quote("Финляндия" if ":8443" in l else "Финляндия · резерв")
         if "89.127.210.7" in l:
             return base + "#" + quote("Франкфурт" if ":8443" in l else "Франкфурт · резерв")
+        if "89.127.201.9" in l:
+            return base + "#" + quote("Швеция" if ":8443" in l else "Швеция · резерв")
         return l
 
     content = "\n".join([rename(l) for l in ordered] + (HY2_SUB_LINKS if with_hy2 else []))
@@ -1425,7 +1429,7 @@ def welcome_text(tg_id, name="друг"):
     """Приветствие по /start — как у конкурентов: польза, оффер, призыв."""
     lines = [f"Привет, <b>{name}</b>! 🚀", ""]
     lines.append("DAG VPN — быстрый доступ к YouTube, Telegram, Instagram и любым сайтам. "
-                 "Серверы в Финляндии и Франкфурте, канал до 1 Гбит/с, без логов.")
+                 "Серверы в Финляндии, Швеции и Франкфурте, канал до 1 Гбит/с, без логов.")
     lines.append("")
     info = None
     try:
@@ -2646,6 +2650,7 @@ SERVER_NODES = [
     ("lte", "Белый список", "200.169.182.112", 443, "Москва"),
     ("fi", "Финляндия", "45.15.152.206", 8443, "Хельсинки"),
     ("de", "Франкфурт", "89.127.210.7", 8443, "Франкфурт"),
+    ("se", "Швеция", "89.127.201.9", 8443, "Фалкенберг"),
 ]
 
 
