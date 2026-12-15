@@ -468,11 +468,14 @@ def build_sub_for(username: str, with_hy2: bool = True):
     links = [_clean_vless_link(l) for l in (info.get("links") or []) if l.startswith("vless://")]
     if not links:
         return None
-    # Порядок: Финляндия (8443), Белый список (мост), Финляндия · резерв (9443)
+    # Порядок: Финляндия (8443), Белый список (мост), Финляндия · резерв (9443),
+    # Франкфурт (8443/9443)
     order_keys = (
         "@45.15.152.206:8443",
         "@200.169.182.112:",
         "@45.15.152.206:9443",
+        "@89.127.210.7:8443",
+        "@89.127.210.7:9443",
     )
     ordered = []
     for key in order_keys:
@@ -491,6 +494,8 @@ def build_sub_for(username: str, with_hy2: bool = True):
             return base + "#" + quote("Белый список")
         if "45.15.152.206" in l:
             return base + "#" + quote("Финляндия" if ":8443" in l else "Финляндия · резерв")
+        if "89.127.210.7" in l:
+            return base + "#" + quote("Франкфурт" if ":8443" in l else "Франкфурт · резерв")
         return l
 
     content = "\n".join([rename(l) for l in ordered] + (HY2_SUB_LINKS if with_hy2 else []))
@@ -1420,7 +1425,7 @@ def welcome_text(tg_id, name="друг"):
     """Приветствие по /start — как у конкурентов: польза, оффер, призыв."""
     lines = [f"Привет, <b>{name}</b>! 🚀", ""]
     lines.append("DAG VPN — быстрый доступ к YouTube, Telegram, Instagram и любым сайтам. "
-                 "Сервер в Финляндии, канал до 1 Гбит/с, без логов.")
+                 "Серверы в Финляндии и Франкфурте, канал до 1 Гбит/с, без логов.")
     lines.append("")
     info = None
     try:
@@ -2640,6 +2645,7 @@ async def api_platega_check(request):
 SERVER_NODES = [
     ("lte", "Белый список", "200.169.182.112", 443, "Москва"),
     ("fi", "Финляндия", "45.15.152.206", 8443, "Хельсинки"),
+    ("de", "Франкфурт", "89.127.210.7", 8443, "Франкфурт"),
 ]
 
 
