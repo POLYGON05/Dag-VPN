@@ -271,7 +271,7 @@ def check_dns():
 
 
 def check_source_ip():
-    ip = subprocess.run(["curl", "-s", "-m", "8", "https://ifconfig.me"],
+    ip = subprocess.run(["curl", "-4", "-s", "-m", "8", "https://ifconfig.me"],
                         capture_output=True, text=True).stdout.strip()
     if ip != EXPECTED_SOURCE_IP:
         notify(f"⚠️ Исходящий IP сервера: {ip} (ожидал {EXPECTED_SOURCE_IP})")
