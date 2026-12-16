@@ -257,13 +257,26 @@ def check_bot():
         notify("🔄 Сторож: перезапустил бота (dag-bot)")
 
 
+def _doh_a(dom):
+    """A-записи через Google DoH. Локальный резолвер кэширует старый IP до суток
+    (TTL 86400), из-за чего проверка ложно срабатывала после переключения DNS."""
+    try:
+        r = httpx.get("https://dns.google/resolve", params={"name": dom, "type": "A"}, timeout=8)
+        d = r.json()
+        return [a.get("data", "") for a in (d.get("Answer") or []) if a.get("type") == 1]
+    except Exception:
+        return None
+
+
 def check_dns():
     for dom, expect in DOMAINS.items():
-        try:
-            out = subprocess.run(["getent", "hosts", dom], capture_output=True, text=True).stdout.strip()
-            ips = re.findall(r"\d+\.\d+\.\d+\.\d+", out)
-        except Exception:
-            ips = []
+        ips = _doh_a(dom)
+        if ips is None:  # DoH недоступен — падаем на системный резолвер
+            try:
+                out = subprocess.run(["getent", "hosts", dom], capture_output=True, text=True).stdout.strip()
+                ips = re.findall(r"\d+\.\d+\.\d+\.\d+", out)
+            except Exception:
+                ips = []
         if expect not in (ips or []):
             # алерт про DNS не чаще раза в 6 часов на домен, пока DNS не переключён
             key = f"dns_alert_{dom}"
