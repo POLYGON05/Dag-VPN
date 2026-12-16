@@ -260,18 +260,43 @@ def check_bot():
 def _doh_a(dom):
     """A-записи через Google DoH. Локальный резолвер кэширует старый IP до суток
     (TTL 86400), из-за чего проверка ложно срабатывала после переключения DNS."""
+    # Cloudflare DoH обновляется быстрее, чем Google (кэш Google держал старый IP до 6 ч)
+    for url, hdrs in (
+        ("https://cloudflare-dns.com/dns-query", {"accept": "application/dns-json"}),
+        ("https://dns.google/resolve", {}),
+    ):
+        try:
+            r = httpx.get(url, params={"name": dom, "type": "A"}, headers=hdrs, timeout=8)
+            d = r.json()
+            ans = [a.get("data", "") for a in (d.get("Answer") or []) if a.get("type") == 1]
+            if ans:
+                return ans
+        except Exception:
+            continue
+    return None
+
+
+def _zone_a(dom, ns="ns1.reg.ru"):
+    """A-записи прямо с авторитетного сервера зоны. Кэши публичных резолверов
+    расходятся (Google/Cloudflare держат старый IP до 6 ч), а конфигурация зоны
+    видна здесь сразу."""
     try:
-        r = httpx.get("https://dns.google/resolve", params={"name": dom, "type": "A"}, timeout=8)
-        d = r.json()
-        return [a.get("data", "") for a in (d.get("Answer") or []) if a.get("type") == 1]
+        out = subprocess.run(["dig", "+short", "+time=5", "+tries=1", "A", dom, "@" + ns],
+                             capture_output=True, text=True, timeout=15).stdout
+        ips = [l.strip() for l in out.splitlines() if re.match(r"^\d+\.\d+\.\d+\.\d+$", l.strip())]
+        if ips:
+            return ips
     except Exception:
-        return None
+        pass
+    return None
 
 
 def check_dns():
     for dom, expect in DOMAINS.items():
-        ips = _doh_a(dom)
-        if ips is None:  # DoH недоступен — падаем на системный резолвер
+        ips = _zone_a(dom)
+        if ips is None:  # dig недоступен — DoH
+            ips = _doh_a(dom)
+        if ips is None:  # и это не сработало — системный резолвер
             try:
                 out = subprocess.run(["getent", "hosts", dom], capture_output=True, text=True).stdout.strip()
                 ips = re.findall(r"\d+\.\d+\.\d+\.\d+", out)
