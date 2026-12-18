@@ -424,7 +424,7 @@ def check_sub_token(token: str):
 
 
 def sub_url(uid: int) -> str:
-    return f"https://app.dagvpn.pro/api/sub/{sub_token(uid)}"
+    return f"https://45.15.152.206/api/sub/{sub_token(uid)}"
 
 
 def deeplinks(sub_url: str) -> list:
@@ -1058,7 +1058,7 @@ def trial_available(tg_id) -> bool:
 
 def main_kb(uid=None):
     rows = [
-        [InlineKeyboardButton(text="🚀 Открыть VPN", web_app=WebAppInfo(url="https://app.dagvpn.pro/?v=3"), style="primary")],
+        [InlineKeyboardButton(text="🚀 Открыть VPN", web_app=WebAppInfo(url="https://45.15.152.206/app/?v=3"), style="primary")],
     ]
     if uid and trial_available(uid):
         rows.append([InlineKeyboardButton(text="🎁 14 дней бесплатно", callback_data="freetrial", style="success")])
@@ -1586,12 +1586,12 @@ BACKUP_TEXT = (
     "🔐 <b>Резервный вход</b>\n\n"
     "Если панель или адрес перестали открываться, используйте запасные варианты — "
     "ваш доступ продолжает работать, меняется только способ подключения.\n\n"
-    "1️⃣ Мини-приложение: https://app.dagvpn.pro\n"
-    "2️⃣ Панель/подписки: https://panel.dagvpn.pro\n"
+    "1️⃣ Мини-приложение: https://45.15.152.206/app/\n"
+    "2️⃣ Панель/подписки: https://45.15.152.206:8444\n"
     "3️⃣ Прямой IP сервера: <code>45.15.152.206</code> (порт 8443, протокол VLESS/Reality — "
     "это то, что уже стоит в вашем профиле).\n"
     "4️⃣ Резервный профиль без DNS (упрощённый вариант):\n"
-    "https://dagvpn.pro/v2.json — добавьте как вторую подписку.\n\n"
+    "https://45.15.152.206/v2.json — добавьте как вторую подписку.\n\n"
     "Если что-то пойдёт не так — напишите в поддержку."
 )
 
@@ -1844,8 +1844,8 @@ async def support(cb: CallbackQuery):
 async def info(cb: CallbackQuery):
     await cb.message.edit_text(
         "ℹ️ <b>Информация</b>\n\n"
-        "📄 <a href=\"https://dagvpn.pro/terms.html\">Пользовательское соглашение</a> (ред. 17.11.2026)\n"
-        "🔒 <a href=\"https://dagvpn.pro/privacy.html\">Политика конфиденциальности</a> (ред. 17.11.2026)\n"
+        "📄 <a href=\"https://45.15.152.206/terms.html\">Пользовательское соглашение</a> (ред. 17.11.2026)\n"
+        "🔒 <a href=\"https://45.15.152.206/privacy.html\">Политика конфиденциальности</a> (ред. 17.11.2026)\n"
         "💳 Тарифы и цены: кнопка «💰 Тарифы»\n"
         "🆘 Поддержка: @dagvpnpro_bot или daga333@list.ru\n\n"
         "Оплата: Звёзды Telegram, USDT (TRC20), TON. Карта/СБП — подключаем.",
@@ -2974,7 +2974,7 @@ def order_email(token):
     if not o:
         return None, None, None
     sub = subw_url(token)
-    page = f"https://dagvpn.pro/kupit.html?t={token}"
+    page = f"https://45.15.152.206/kupit.html?t={token}"
     title = (TARIFFS.get(o["plan"]) or {}).get("title", o["plan"])
     text = (
         f"Спасибо за покупку DAG VPN!\n\n"
@@ -3077,7 +3077,7 @@ def web_order(token):
 
 
 def subw_url(token):
-    return f"https://app.dagvpn.pro/api/subw/{token}"
+    return f"https://45.15.152.206/api/subw/{token}"
 
 
 def web_known_user(o):
@@ -3163,7 +3163,7 @@ async def api_web_order(request):
         if not PLATEGA_MERCHANT or not PLATEGA_SECRET:
             return web.json_response({"ok": False, "error": "Оплата картой временно недоступна"}, status=503)
         tx, r = platega_create(rub, 0, f"web:{token}", f"DAG VPN — {t['title']}",
-                               return_url=f"https://dagvpn.pro/kupit.html?t={token}")
+                               return_url=f"https://45.15.152.206/kupit.html?t={token}")
         d = {}
         if r is not None:
             try:
@@ -3224,7 +3224,7 @@ async def api_web_crypto_tx(request):
             f"💰 Покупка с сайта #{pid}\nЗаказ: {token}\n"
             f"Тариф: {t.get('title', o['plan'])} ({o['plan']})\n"
             f"Сумма: {price} {method.upper()}\nTxid: {txid}\n"
-            f"Страница клиента: https://dagvpn.pro/kupit.html?t={token}",
+            f"Страница клиента: https://45.15.152.206/kupit.html?t={token}",
             reply_markup=admin_kb,
         )
     except Exception:
@@ -3561,7 +3561,7 @@ def device_limit_response(used, limit):
     msg = (
         f"DAG VPN: достигнут лимит устройств ({used} из {limit}).\n"
         f"Отключите лишнее устройство в приложении или сбросьте список устройств в боте.\n"
-        f"Тариф можно повысить — в боте или на сайте dagvpn.pro/kupit.html\n"
+        f"Тариф можно повысить — в боте или на сайте 45.15.152.206/kupit.html\n"
     )
     return web.Response(text=msg, status=403,
                         content_type="text/plain", charset="utf-8",
@@ -3735,7 +3735,7 @@ async def main():
         await bot.set_chat_menu_button(
             menu_button=MenuButtonWebApp(
                 text="Приложение",
-                web_app=WebAppInfo(url="https://app.dagvpn.pro/?v=3"),
+                web_app=WebAppInfo(url="https://45.15.152.206/app/?v=3"),
             )
         )
         print("menu button set", flush=True)

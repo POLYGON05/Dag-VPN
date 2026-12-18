@@ -21,11 +21,10 @@ TOKEN = os.environ.get("WATCHDOG_TOKEN", "")
 
 PANEL_URL = os.environ.get("PANEL_URL", "http://100.125.219.11:8001/")
 EXPECTED_SOURCE_IP = os.environ.get("EXPECTED_SOURCE_IP", "45.15.152.206")
-DOMAINS = {
-    "app.dagvpn.pro": "45.15.152.206",
-    "panel.dagvpn.pro": "45.15.152.206",
-    "dagvpn.pro": "45.15.152.206",
-}
+# Домен dagvpn.pro заблокирован 18.12.2026 (A-записи удалены из зоны REG.RU) —
+# весь сервис переведён на доступ по IP 45.15.152.206. DNS-проверку выключаем:
+# проверять нечего, домена больше нет.
+DOMAINS = {}
 # Выходы для проверки: "имя" (проверять локально) или "имя=хост" (по SSH).
 # Задаётся через env EXITS, например: EXITS=finland  или  EXITS=finland,sweden=138.124.34.53
 def _exits_from_env():

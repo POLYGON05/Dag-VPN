@@ -6,7 +6,7 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "site")
 
 PAGES = {
     "kupit-vpn": {
-        "title": "Купить VPN — DAG VPN: тарифы и цены | dagvpn.pro",
+        "title": "Купить VPN — DAG VPN: тарифы и цены | 45.15.152.206",
         "h1": "Купить VPN в 2026 году",
         "blocks": [
             ("h2", "Сколько стоит VPN"),
@@ -34,14 +34,14 @@ PAGES = {
         ],
     },
     "vpn-telegram": {
-        "title": "VPN для Telegram — быстрый и стабильный доступ | dagvpn.pro",
+        "title": "VPN для Telegram — быстрый и стабильный доступ | 45.15.152.206",
         "h1": "VPN для Telegram",
         "blocks": [
             ("h2", "Почему Telegram может работать медленно"),
             ("p", "Скорость мессенджера зависит от сети провайдера и текущей загрузки каналов связи. Подключение через VPN направляет трафик по стабильному маршруту через наш сервер."),
             ("h2", "Как подключить Telegram через DAG VPN"),
             ("ul", [
-                "Установите приложение из списка на dagvpn.pro (OneXray, Happ, Hiddify, Karing)",
+                "Установите приложение из списка на 45.15.152.206 (OneXray, Happ, Hiddify, Karing)",
                 "Подключите подписку ссылкой из бота @dagvpnpro_bot",
                 "Включите VPN и откройте Telegram",
             ]),
@@ -49,7 +49,7 @@ PAGES = {
         ],
     },
     "vpn-youtube": {
-        "title": "VPN для YouTube — смотрите видео без буферизации | dagvpn.pro",
+        "title": "VPN для YouTube — смотрите видео без буферизации | 45.15.152.206",
         "h1": "VPN для YouTube",
         "blocks": [
             ("p", "DAG VPN подходит для просмотра видео в высоком качестве: канал сервера до 1 Гбит/с даёт скорость 100–300 Мбит/с у клиента — достаточно для 4K."),
@@ -63,7 +63,7 @@ PAGES = {
         ],
     },
     "skachat-vpn": {
-        "title": "Скачать VPN — приложения для iPhone, Android, Windows, macOS | dagvpn.pro",
+        "title": "Скачать VPN — приложения для iPhone, Android, Windows, macOS | 45.15.152.206",
         "h1": "Скачать VPN-приложение",
         "blocks": [
             ("h2", "iPhone / iPad"),
@@ -78,7 +78,7 @@ PAGES = {
         ],
     },
     "nastroyka-vpn": {
-        "title": "Настройка VPN — инструкция за 3 шага | dagvpn.pro",
+        "title": "Настройка VPN — инструкция за 3 шага | 45.15.152.206",
         "h1": "Настройка VPN за 3 шага",
         "blocks": [
             ("ol", [
@@ -91,7 +91,7 @@ PAGES = {
         ],
     },
     "vpn-iphone": {
-        "title": "VPN для iPhone — OneXray, Karing | dagvpn.pro",
+        "title": "VPN для iPhone — OneXray, Karing | 45.15.152.206",
         "h1": "VPN для iPhone",
         "blocks": [
             ("p", "На iPhone работают OneXray (рекомендуем) и Karing — оба в App Store."),
@@ -106,7 +106,7 @@ PAGES = {
         ],
     },
     "vpn-android": {
-        "title": "VPN для Android — Happ, Hiddify, v2rayNG | dagvpn.pro",
+        "title": "VPN для Android — Happ, Hiddify, v2rayNG | 45.15.152.206",
         "h1": "VPN для Android",
         "blocks": [
             ("p", "Для Android подходят Happ (основной), Hiddify, v2rayNG и sing-box."),
@@ -119,7 +119,7 @@ PAGES = {
         ],
     },
     "vpn-windows": {
-        "title": "VPN для Windows — Happ, Hiddify | dagvpn.pro",
+        "title": "VPN для Windows — Happ, Hiddify | 45.15.152.206",
         "h1": "VPN для Windows",
         "blocks": [
             ("ol", [
@@ -131,7 +131,7 @@ PAGES = {
         ],
     },
     "vpn-mac": {
-        "title": "VPN для macOS — OneXray, INCY | dagvpn.pro",
+        "title": "VPN для macOS — OneXray, INCY | 45.15.152.206",
         "h1": "VPN для macOS",
         "blocks": [
             ("p", "На macOS работают OneXray и INCY."),
@@ -143,7 +143,7 @@ PAGES = {
         ],
     },
     "luchshiy-vpn": {
-        "title": "Лучший VPN 2026 — сравнение и критерии выбора | dagvpn.pro",
+        "title": "Лучший VPN 2026 — сравнение и критерии выбора | 45.15.152.206",
         "h1": "Как выбрать VPN в 2026",
         "blocks": [
             ("h2", "На что смотреть"),
@@ -230,7 +230,7 @@ def main():
             f.write(html)
         made.append(slug)
     # sitemap
-    urls = ["https://dagvpn.pro"] + [f"https://dagvpn.pro/{s}.html" for s in made]
+    urls = ["https://45.15.152.206"] + [f"https://45.15.152.206/{s}.html" for s in made]
     sm = ['<?xml version="1.0" encoding="UTF-8"?>',
           '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
     for u in urls:
@@ -240,7 +240,7 @@ def main():
         f.write("\n".join(sm))
     # robots
     with open(os.path.join(OUT, "robots.txt"), "w", encoding="utf-8") as f:
-        f.write("User-Agent: *\nAllow: /\nSitemap: https://dagvpn.pro/sitemap.xml\n")
+        f.write("User-Agent: *\nAllow: /\nSitemap: https://45.15.152.206/sitemap.xml\n")
     print("generated:", ", ".join(made), "+ sitemap.xml + robots.txt")
 
 
