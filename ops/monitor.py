@@ -314,6 +314,29 @@ def check_dns():
             log(f"dns {dom}: ok")
 
 
+def check_site():
+    """Сайт по IP + валидность IP-сертификата Let's Encrypt (shortlived, ~6 дней).
+    Если сертификат не продлился — curl упадёт (000), и мы узнаем раньше клиентов."""
+    try:
+        out = subprocess.run(
+            ["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "-m", "10",
+             "https://45.15.152.206/"],
+            capture_output=True, text=True).stdout.strip()
+    except Exception:
+        out = ""
+    if out == "200":
+        log("site https: ok")
+        return
+    st = load_state()
+    key = "site_alert"
+    if time.time() - float(st.get(key, 0)) > 6 * 3600:
+        notify(f"⚠️ Сайт https://45.15.152.206/ не отвечает (код {out or 'нет'}) — "
+               f"проверьте сертификат IP / Caddy")
+        st[key] = time.time()
+        save_state(st)
+    log(f"site https: FAIL ({out or 'нет'})")
+
+
 def check_source_ip():
     ip = subprocess.run(["curl", "-4", "-s", "-m", "8", "https://ifconfig.me"],
                         capture_output=True, text=True).stdout.strip()
@@ -329,4 +352,5 @@ if __name__ == "__main__":
     check_exits()
     check_bot()
     check_dns()
+    check_site()
     check_source_ip()
